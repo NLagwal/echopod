@@ -1,12 +1,12 @@
 #include "engine/settings_store.h"
 
+#include "core/hash.h"
 #include "hal/audio.h"
 #include "hal/display.h"
 #include "hal/storage.h"
 #include "hal/system.h"
 
 const char SETTINGS_STORE_PATH[] = "/.echo/settings.bin";
-const char SETTINGS_BUTTONS_PATH[] = "/.echo/buttons.bin";
 
 static const HalAudioGain HAL_GAINS[GAIN_LEVEL_COUNT] = {HAL_AUDIO_GAIN_LOW, HAL_AUDIO_GAIN_HIGH};
 static const HalAudioOutput HAL_OUTPUTS[OUTPUT_JACK_COUNT] = {
@@ -28,21 +28,9 @@ static uint32_t read_store_file(const char *path, uint8_t *bytes, uint32_t capac
     return length;
 }
 
-static bool same_bytes_for(const uint8_t *first, const uint8_t *second, uint32_t length)
+static uint32_t bytes_hash(const uint8_t *bytes, uint32_t length)
 {
-    for (uint32_t index = 0; index < length; index++) {
-        if (first[index] != second[index]) {
-            return false;
-        }
-    }
-    return true;
-}
-
-static void remember_for(uint8_t *saved, const uint8_t *bytes, uint32_t length)
-{
-    for (uint32_t index = 0; index < length; index++) {
-        saved[index] = bytes[index];
-    }
+    return hash_update(HASH_START, bytes, length);
 }
 
 void settings_store_load(SettingsStore *store)
@@ -51,18 +39,10 @@ void settings_store_load(SettingsStore *store)
     store->has_saved = false;
     if (settings_decode(bytes, read_store_file(SETTINGS_STORE_PATH, bytes, SETTINGS_FILE_SIZE),
                         &store->settings)) {
-        remember_for(store->saved, bytes, SETTINGS_FILE_SIZE);
+        store->saved_hash = bytes_hash(bytes, SETTINGS_FILE_SIZE);
         store->has_saved = true;
     } else {
         store->settings = settings_defaults();
-    }
-    uint8_t buttons[SETTINGS_BUTTONS_FILE_SIZE] = {0};
-    store->has_saved_buttons = false;
-    if (settings_buttons_decode(
-            buttons, read_store_file(SETTINGS_BUTTONS_PATH, buttons, SETTINGS_BUTTONS_FILE_SIZE),
-            &store->settings)) {
-        remember_for(store->saved_buttons, buttons, SETTINGS_BUTTONS_FILE_SIZE);
-        store->has_saved_buttons = true;
     }
 }
 
@@ -70,30 +50,13 @@ bool settings_store_save(SettingsStore *store)
 {
     uint8_t bytes[SETTINGS_FILE_SIZE];
     settings_encode(&store->settings, bytes);
-    if (!store->has_saved || !same_bytes_for(bytes, store->saved, SETTINGS_FILE_SIZE)) {
+    uint32_t hash = bytes_hash(bytes, SETTINGS_FILE_SIZE);
+    if (!store->has_saved || hash != store->saved_hash) {
         if (!hal_file_write(SETTINGS_STORE_PATH, bytes, sizeof bytes)) {
             return false;
         }
-        remember_for(store->saved, bytes, SETTINGS_FILE_SIZE);
+        store->saved_hash = hash;
         store->has_saved = true;
-    }
-    uint8_t buttons[SETTINGS_BUTTONS_FILE_SIZE];
-    settings_buttons_encode(&store->settings, buttons);
-    bool customised = false;
-    for (int index = 0; index < PLAYBACK_BUTTON_COUNT; index++) {
-        if (settings_button_action(&store->settings, (PlaybackButton)index) !=
-            BUTTON_ACTION_DEFAULT) {
-            customised = true;
-        }
-    }
-    if ((store->has_saved_buttons || customised) &&
-        (!store->has_saved_buttons ||
-         !same_bytes_for(buttons, store->saved_buttons, SETTINGS_BUTTONS_FILE_SIZE))) {
-        if (!hal_file_write(SETTINGS_BUTTONS_PATH, buttons, sizeof buttons)) {
-            return false;
-        }
-        remember_for(store->saved_buttons, buttons, SETTINGS_BUTTONS_FILE_SIZE);
-        store->has_saved_buttons = true;
     }
     return true;
 }

@@ -12,11 +12,11 @@ typedef enum KeyLockVerdict {
     KEY_LOCK_REFUSED
 } KeyLockVerdict;
 typedef struct KeyLock {
+    uint32_t combo_since_ms;
+    uint8_t held;
     bool locked;
     bool combo;
     bool combo_done;
-    uint32_t combo_since_ms;
-    bool held[KEY_COUNT];
 } KeyLock;
 KeyLockVerdict key_lock_transition(KeyLock *lock, Key key, bool pressed, uint32_t now_ms);
 bool key_lock_update(KeyLock *lock, uint32_t now_ms);

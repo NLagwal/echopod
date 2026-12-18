@@ -84,8 +84,7 @@ static bool mark_entries(FatVolume *volume, FatFile *directory, const FatLocated
 {
     bool exfat = volume->type == FAT_TYPE_EXFAT;
     for (uint32_t step = 0; step < where->count; step++) {
-        uint32_t index = exfat ? where->index + step : where->index + where->count - 1 - step;
-        if (!mark_entry(volume, directory, index, exfat)) {
+        if (!mark_entry(volume, directory, where->index + step, exfat)) {
             return false;
         }
     }
@@ -93,22 +92,23 @@ static bool mark_entries(FatVolume *volume, FatFile *directory, const FatLocated
 }
 static bool fat_chain_next(FatVolume *volume, uint32_t cluster, uint32_t *next)
 {
-    uint32_t size = volume->type == FAT_TYPE_16 ? 2 : 4;
-    uint32_t offset = cluster * size;
+    bool is16 = volume->type == FAT_TYPE_16;
+    uint32_t offset = cluster * (is16 ? 2 : 4);
     if (!fat_read_sector(volume, volume->fat_start + offset / FAT_SECTOR_SIZE)) {
         return false;
     }
     const uint8_t *bytes = fat_cached_sector(volume) + offset % FAT_SECTOR_SIZE;
-    uint32_t value =
-        volume->type == FAT_TYPE_16
-            ? fat_le16(bytes)
-            : fat_le32(bytes) & (volume->type == FAT_TYPE_32 ? FAT32_CLUSTER_MASK : UINT32_MAX);
+    uint32_t value = is16 ? fat_le16(bytes) : fat_le32(bytes);
+    if (volume->type == FAT_TYPE_32) {
+        value &= FAT32_CLUSTER_MASK;
+    }
     *next = value;
     return valid_cluster(volume, value);
 }
 static bool clear_fat_entry(FatVolume *volume, uint32_t cluster)
 {
-    uint32_t size = volume->type == FAT_TYPE_16 ? 2 : 4;
+    bool is16 = volume->type == FAT_TYPE_16;
+    uint32_t size = is16 ? 2 : 4;
     uint32_t offset = cluster * size;
     uint32_t sector_index = offset / FAT_SECTOR_SIZE;
     uint32_t within = offset % FAT_SECTOR_SIZE;
@@ -118,16 +118,9 @@ static bool clear_fat_entry(FatVolume *volume, uint32_t cluster)
         if (sector == NULL) {
             return false;
         }
-        if (volume->type == FAT_TYPE_16) {
-            sector[within] = 0;
-            sector[within + 1] = 0;
-        } else {
-            uint8_t top = volume->type == FAT_TYPE_32 ? (uint8_t)(sector[within + 3] & 0xF0) : 0;
-            sector[within] = 0;
-            sector[within + 1] = 0;
-            sector[within + 2] = 0;
-            sector[within + 3] = top;
-        }
+        uint8_t top = volume->type == FAT_TYPE_32 ? (uint8_t)(sector[within + 3] & 0xF0) : 0;
+        __builtin_memset(sector + within, 0, size);
+        sector[within + size - 1] |= top;
         if (!fat_commit_sector(volume, lba)) {
             return false;
         }
@@ -231,29 +224,16 @@ static bool release_exfat(FatVolume *volume, const FatLocatedEntry *where)
         return mark_clusters_free(volume, &bitmap, where->first_cluster, clusters);
     }
     uint32_t cluster = where->first_cluster;
-    uint32_t run_first = cluster;
-    uint32_t run_length = 0;
     for (uint32_t index = 0; index < clusters; index++) {
-        if (!valid_cluster(volume, cluster)) {
+        if (!valid_cluster(volume, cluster) ||
+            !mark_clusters_free(volume, &bitmap, cluster, 1)) {
             return false;
         }
-        if (run_length > 0 && cluster != run_first + run_length) {
-            if (!mark_clusters_free(volume, &bitmap, run_first, run_length)) {
-                return false;
-            }
-            run_length = 0;
-        }
-        run_first = run_length == 0 ? cluster : run_first;
-        run_length++;
-        if (index + 1 < clusters) {
-            uint32_t next = 0;
-            if (!fat_chain_next(volume, cluster, &next)) {
-                return false;
-            }
-            cluster = next;
+        if (index + 1 < clusters && !fat_chain_next(volume, cluster, &cluster)) {
+            return false;
         }
     }
-    return mark_clusters_free(volume, &bitmap, run_first, run_length);
+    return true;
 }
 bool fat_delete(FatVolume *volume, const char *path)
 {

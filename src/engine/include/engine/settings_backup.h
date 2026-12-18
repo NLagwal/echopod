@@ -6,4 +6,3 @@ enum {
 };
 bool settings_backup_save(void);
 bool settings_backup_restore(void);
-bool settings_backup_present(void);

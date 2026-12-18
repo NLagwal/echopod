@@ -2,7 +2,6 @@
 
 #include <stdbool.h>
 
-#include "settings/settings.h"
 #include "ui/theme.h"
 #include "ui/theme_package.h"
 
@@ -25,4 +24,3 @@ bool default_theme_stage_keeps_colors(const ThemePackage *package);
 void default_theme_stage(Theme *stage, const ThemePackage *package, ThemeChoice choice,
                          ThemeColors *tinted);
 void default_theme_enlarge_status(Theme *theme);
-void default_theme_set_text_size(Theme *theme, TextSize size);

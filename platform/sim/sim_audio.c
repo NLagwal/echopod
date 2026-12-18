@@ -40,9 +40,6 @@ typedef struct SimAudio {
     HalAudioGain analog_gain;
     HalAudioOutput output;
     Equalizer equalizer;
-    uint8_t repeat_state;
-    uint64_t repeat_a;
-    uint64_t repeat_b;
 } SimAudio;
 
 static SimAudio audio;
@@ -112,7 +109,6 @@ static void clear_stream(void)
 
 static bool switch_to_next(void)
 {
-    audio.repeat_state = 0;
     close_track(current_track());
     if (!next_track()->open) {
         audio.state = HAL_AUDIO_STOPPED;
@@ -152,26 +148,9 @@ static bool decode_chunk(void)
     if (!track->open) {
         return false;
     }
-    uint64_t want = CHUNK_FRAMES;
-    if (audio.repeat_state == 2 && audio.repeat_b > audio.repeat_a) {
-        if (track->decoder.frame >= audio.repeat_b) {
-            if (!sim_decoder_seek(&track->decoder, audio.repeat_a)) {
-                return switch_to_next();
-            }
-        }
-        uint64_t remaining = audio.repeat_b - track->decoder.frame;
-        if (remaining < want) {
-            want = remaining;
-        }
-    }
-    uint64_t frames = sim_decoder_read_stereo(&track->decoder, chunk, want);
+    uint64_t frames = sim_decoder_read_stereo(&track->decoder, chunk, CHUNK_FRAMES);
     if (frames == 0) {
         return switch_to_next();
-    }
-    if (audio.repeat_state == 2 && track->decoder.frame >= audio.repeat_b) {
-        if (!sim_decoder_seek(&track->decoder, audio.repeat_a)) {
-            return switch_to_next();
-        }
     }
     equalize_chunk(frames, track->decoder.sample_rate);
     for (uint64_t sample = 0; sample < frames * STEREO; sample++) {
@@ -251,11 +230,6 @@ void sim_audio_tick(uint32_t elapsed_ms)
         return;
     }
     track->decoder.frame += frames_for(elapsed_ms, track->decoder.sample_rate);
-    if (audio.repeat_state == 2 && audio.repeat_b > audio.repeat_a &&
-        track->decoder.frame >= audio.repeat_b) {
-        uint64_t length = audio.repeat_b - audio.repeat_a;
-        track->decoder.frame = audio.repeat_a + (track->decoder.frame - audio.repeat_a) % length;
-    }
     if (track->decoder.frame >= track->decoder.total_frames) {
         switch_to_next();
     }
@@ -278,7 +252,6 @@ void sim_audio_stop(void)
 bool hal_audio_play(const char *path, uint32_t start_ms, uint32_t token)
 {
     lock();
-    audio.repeat_state = 0;
     close_track(next_track());
     bool opened = open_track(current_track(), path, token);
     if (opened) {
@@ -327,42 +300,10 @@ void hal_audio_seek(uint32_t position_ms)
     lock();
     SimTrack *track = current_track();
     if (track->open) {
-        uint64_t target = frames_for(position_ms, track->decoder.sample_rate);
-        if (audio.repeat_state == 2 && audio.repeat_b > audio.repeat_a &&
-            (target < audio.repeat_a || target >= audio.repeat_b)) {
-            target = audio.repeat_a;
-        }
-        sim_decoder_seek(&track->decoder, target);
+        sim_decoder_seek(&track->decoder, frames_for(position_ms, track->decoder.sample_rate));
         clear_stream();
     }
     unlock();
-}
-uint8_t hal_audio_repeat_mark(bool clear)
-{
-    lock();
-    SimTrack *track = current_track();
-    if (!track->open) {
-        unlock();
-        return 0;
-    }
-    uint64_t frame = track->decoder.frame;
-    if (audio.repeat_state == 2 && audio.repeat_b > audio.repeat_a && frame >= audio.repeat_b) {
-        frame = audio.repeat_a + (frame - audio.repeat_a) % (audio.repeat_b - audio.repeat_a);
-    }
-    if (clear || audio.repeat_state == 2) {
-        audio.repeat_state = 0;
-    } else if (audio.repeat_state == 0) {
-        audio.repeat_a = frame;
-        audio.repeat_state = 1;
-    } else if (frame > audio.repeat_a) {
-        audio.repeat_b = frame;
-        audio.repeat_state = 2;
-        sim_decoder_seek(&track->decoder, audio.repeat_a);
-        clear_stream();
-    }
-    uint8_t state = audio.repeat_state;
-    unlock();
-    return state;
 }
 
 void hal_audio_set_volume(uint8_t level)
@@ -484,12 +425,8 @@ HalAudioStatus hal_audio_status(void)
     lock();
     SimTrack *track = current_track();
     uint32_t rate = track->decoder.sample_rate;
-    uint64_t frame = track->decoder.frame;
-    if (track->open && audio.repeat_state == 2 && audio.repeat_b > audio.repeat_a &&
-        frame >= audio.repeat_b) {
-        frame = audio.repeat_a + (frame - audio.repeat_a) % (audio.repeat_b - audio.repeat_a);
-    }
-    uint64_t position = track->open && rate > 0 ? frame * MILLISECONDS_PER_SECOND / rate : 0;
+    uint64_t position =
+        track->open && rate > 0 ? track->decoder.frame * MILLISECONDS_PER_SECOND / rate : 0;
     HalAudioStatus status = {
         .state = audio.state,
         .token = track->token,
@@ -498,7 +435,6 @@ HalAudioStatus hal_audio_status(void)
         .idle = audio.state == HAL_AUDIO_STOPPED,
         .format = track->open ? sim_decoder_format(&track->decoder)
                               : (HalAudioFormat){.codec = HAL_AUDIO_CODEC_UNKNOWN},
-        .repeat = audio.repeat_state,
     };
     unlock();
     return status;

@@ -19,6 +19,24 @@ target_compile_options(echo_options INTERFACE
     -Wformat=2
 )
 
+if(CMAKE_CROSSCOMPILING)
+    target_compile_options(echo_options INTERFACE
+        -fno-schedule-insns2
+        -fno-optimize-sibling-calls
+        -fno-tree-ter
+        -fno-tree-slsr
+        -fno-ipa-modref
+        -fno-tree-dominator-opts
+        -fno-if-conversion
+        -fno-if-conversion2
+        -fno-tree-fre
+        -fno-lra-remat
+        -fno-move-loop-invariants
+        -fno-tree-tail-merge
+        -fno-tree-loop-im
+        -fno-bit-tests
+    )
+endif()
 add_library(echo_compact INTERFACE)
 if(CMAKE_CROSSCOMPILING)
     target_compile_options(echo_compact INTERFACE -Os)

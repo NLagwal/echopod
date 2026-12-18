@@ -3,7 +3,6 @@
 
 #include <stddef.h>
 
-#include "ab_repeat.h"
 #include "app_internal.h"
 #include "app_screens.h"
 #include "bluetooth_link.h"
@@ -242,9 +241,8 @@ static Orientation shown_orientation(const Settings *settings)
 static int theme_key(const Settings *settings)
 {
     return (int)shown_orientation(settings) | settings->options[OPTION_ACCENT] << 2 |
-           settings->options[OPTION_HIGHLIGHT] << 5 | (int)settings->text_size << 6 |
-           settings->options[OPTION_STATUS_BAR] << 8 | settings->options[OPTION_THEME] << 9 |
-           theme_store_revision() << 13;
+           settings->options[OPTION_HIGHLIGHT] << 5 | settings->options[OPTION_STATUS_BAR] << 7 |
+           settings->options[OPTION_THEME] << 8 | theme_store_revision() << 12;
 }
 
 static void wear_spacing(ThemeMetrics *metrics, const uint8_t *spacing)
@@ -256,28 +254,31 @@ static void wear_spacing(ThemeMetrics *metrics, const uint8_t *spacing)
     }
 }
 
-static void wear_fonts(ThemeFonts *fonts, const ThemeFonts *base)
+static void wear_fonts(ThemeFonts *fonts)
 {
-    const Font *worn = theme_store_font(THEME_FONT_TITLE);
-    if (fonts->title == base->title && worn != NULL) {
-        fonts->title = worn;
-    }
-    worn = theme_store_font(THEME_FONT_BODY);
-    if (fonts->body == base->body && worn != NULL) {
-        fonts->body = worn;
-    }
-    worn = theme_store_font(THEME_FONT_SMALL);
-    if (fonts->small == base->small && worn != NULL) {
-        fonts->small = worn;
+    const Font **fields[] = {&fonts->title, &fonts->body, &fonts->small, &fonts->status};
+    const Font *const builtin[THEME_FONT_COUNT] = {
+#define THEME_FONT(id, name, height) DEFAULT_THEME.fonts.name,
+#include "ui/theme_fonts.def"
+#undef THEME_FONT
+    };
+    for (size_t field = 0; field < sizeof fields / sizeof fields[0]; field++) {
+        for (int id = 0; id < THEME_FONT_COUNT; id++) {
+            const Font *worn = theme_store_font((ThemeFontId)id);
+            if (*fields[field] == builtin[id] && worn != NULL) {
+                *fields[field] = worn;
+                break;
+            }
+        }
     }
 }
 
-static void wear_theme_file(Theme *theme, Theme *stage, const ThemeFonts *base)
+static void wear_theme_file(Theme *theme, Theme *stage)
 {
     const ThemePackage *package = theme_store_package();
     if (package != NULL) {
-        wear_fonts(&theme->fonts, base);
-        wear_fonts(&stage->fonts, base);
+        wear_fonts(&theme->fonts);
+        wear_fonts(&stage->fonts);
         theme->icons = theme_store_icons();
         theme->wallpaper = theme_store_wallpaper(theme_is_portrait(theme));
         theme->layout = &package->layouts[theme_is_portrait(theme) ? THEME_WALLPAPER_PORTRAIT
@@ -312,16 +313,13 @@ static void apply_orientation(void)
     const ThemePackage *package = theme_store_package();
     app.theme = default_theme_for(portrait);
     app.stage_theme = app.theme;
-    default_theme_set_text_size(&app.theme, settings->text_size);
-    default_theme_set_text_size(&app.stage_theme, settings->text_size);
     default_theme_dress(&app.theme, package, choice, &app.colors);
     default_theme_stage(&app.stage_theme, package, choice, &app.colors);
     if (settings->options[OPTION_STATUS_BAR] == STATUS_BAR_LARGE) {
         default_theme_enlarge_status(&app.theme);
         default_theme_enlarge_status(&app.stage_theme);
     }
-    ThemeFonts base_fonts = app.theme.fonts;
-    wear_theme_file(&app.theme, &app.stage_theme, &base_fonts);
+    wear_theme_file(&app.theme, &app.stage_theme);
     hal_display_set_rotation(rotation_for(orientation));
     frame_diff_init(&app.frame_diff, row_hashes, app.theme.metrics.screen_height);
 }
@@ -681,28 +679,14 @@ static bool neo_volume_key(KeyEvent *event)
 
 static bool playback_button(KeyEvent event, PlaybackButton *button)
 {
-    int first;
-    switch (event.key) {
-    case KEY_VOLUME_UP:
-        first = PLAYBACK_VOLUME_UP_TAP;
-        break;
-    case KEY_VOLUME_DOWN:
-        first = PLAYBACK_VOLUME_DOWN_TAP;
-        break;
-    case KEY_PLAY:
-        first = PLAYBACK_PLAY_TAP;
-        break;
-    case KEY_MENU:
-        first = PLAYBACK_MENU_TAP;
-        break;
-    default:
+    if (event.key > KEY_MENU) {
         return false;
     }
     bool held = event.gesture == KEY_GESTURE_LONG_PRESS || event.gesture == KEY_GESTURE_REPEAT;
     if (!held && event.gesture != KEY_GESTURE_PRESS) {
         return false;
     }
-    *button = (PlaybackButton)(first + (held ? 1 : 0));
+    *button = (PlaybackButton)((int)event.key * 2 + (held ? 1 : 0));
     return true;
 }
 static void mapped_navigation(ButtonAction action, uint32_t now_ms)
@@ -731,9 +715,16 @@ static void mapped_action(ButtonAction action, uint32_t now_ms)
     case BUTTON_ACTION_PLAY_PAUSE:
         player_toggle_pause(&app.player);
         break;
-    case BUTTON_ACTION_AB_REPEAT:
-        ab_repeat_step(&app.player, &app.toast, now_ms);
+    case BUTTON_ACTION_AB_REPEAT: {
+        PlayerMark mark = player_repeat_mark(&app.player);
+        StringId text = mark == PLAYER_MARK_REFUSED    ? STR_AB_AFTER_A
+                        : mark == PLAYER_MARK_NO_TRACK ? STR_MENU_NOTHING_IS_PLAYING
+                        : mark == PLAYER_MARK_A        ? STR_AB_A
+                        : mark == PLAYER_MARK_B        ? STR_BUTTONS_ACTION_AB_REPEAT
+                                                       : STR_AB_OFF;
+        toast_show(&app.toast, i18n_text(text), now_ms);
         break;
+    }
     case BUTTON_ACTION_NEXT:
         player_skip(&app.player, 1);
         break;
@@ -1108,14 +1099,7 @@ static void apply_safe_start_volume(void)
         return;
     }
     player_change_volume(&app.player, (int)safe - (int)volume);
-    static char message[48];
-    char level[8];
-    StringBuilder number = string_builder_make(level, sizeof level);
-    string_builder_append_unsigned(&number, safe);
-    const char *arguments[] = {level};
-    StringBuilder builder = string_builder_make(message, sizeof message);
-    i18n_format(&builder, STR_VOLUME_LOWERED, arguments, 1);
-    toast_show(&app.toast, message, app.now_ms);
+    toast_show(&app.toast, i18n_text(STR_VOLUME_LOWERED), app.now_ms);
 }
 static void start_playback(void)
 {
@@ -1247,7 +1231,8 @@ ECHO_STARTUP_CODE static void start_up(void)
 ECHO_STARTUP_ENTRY const AppStartup APP_STARTUP = {.magic = APP_STARTUP_MAGIC,
                                                    .start = start_up,
                                                    .read_equalizer = equalizer_store_read_file,
-                                                   .decode_theme = theme_package_decode};
+                                                   .decode_theme = theme_package_decode,
+                                                   .load_favorites = favorites_store_load};
 
 const AppStartup *app_startup_borrow(void)
 {
@@ -1745,7 +1730,11 @@ void app_reload_settings_files(void)
     settings_store_restore_playback(&app.settings, &app.player, hal_clock_microseconds());
     equalizer_store_load(&app.equalizer);
     (void)equalizer_store_apply(&app.equalizer);
-    favorites_store_load(&app.favorites, &app.library.library);
+    const AppStartup *startup = app_startup_borrow();
+    if (startup != NULL && startup->load_favorites != NULL) {
+        startup->load_favorites(&app.favorites, &app.library.library);
+    }
+    app_startup_return();
     app.frame_stable = false;
 }
 

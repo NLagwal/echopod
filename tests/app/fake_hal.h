@@ -126,3 +126,4 @@ void fake_hal_set_open_file_limit(int limit);
 int fake_hal_open_files(void);
 int fake_hal_dac_volume(void);
 const uint8_t *fake_hal_file_bytes(const char *path, uint32_t *size);
+const uint8_t *fake_hal_written_bytes(const char *path, uint32_t *size);

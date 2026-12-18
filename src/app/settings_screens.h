@@ -2,7 +2,6 @@
 
 #include <stdint.h>
 
-#include "button_settings.h"
 #include "core/i18n.h"
 #include "core/power_policy.h"
 #include "engine/hidden_store.h"
@@ -29,6 +28,8 @@ typedef enum SettingsGroup {
 enum {
     SETTINGS_CHOICE_COUNT = 37,
     SAFE_VOLUME_OPTION_COUNT = 8,
+    BUTTON_ROW_COUNT = PLAYBACK_BUTTON_COUNT + 1,
+    BUTTON_LABEL_BYTES = 24,
     ABOUT_ITEM_COUNT = 5,
     SETTINGS_TOP_COUNT = 5 + SETTINGS_GROUP_COUNT,
     SETTINGS_GROUP_ROWS_MAX = 12,
@@ -61,40 +62,38 @@ typedef struct SettingChoice {
 
 typedef struct SettingsScreens SettingsScreens;
 
-typedef struct SettingsEntry {
-    const SettingChoice *choice;
-    SettingsScreens *owner;
-} SettingsEntry;
-
-typedef struct SettingsGroupLink {
-    SettingsScreens *owner;
-    uint8_t group;
-} SettingsGroupLink;
-
 struct SettingsScreens {
     SettingsContext context;
     const Theme *theme;
     MenuScreen menu;
     MenuScreen group;
-    SettingsEntry entries[SETTINGS_CHOICE_COUNT];
-    SettingsGroupLink links[SETTINGS_GROUP_COUNT];
     uint8_t selected[SETTINGS_GROUP_COUNT];
     uint8_t shown;
     MenuItem items[SETTINGS_TOP_COUNT];
     MenuItem rows[SETTINGS_GROUP_ROWS_MAX];
-    const char *safe_volume_options[SAFE_VOLUME_OPTION_COUNT];
     union {
         ChoiceScreen choice;
         struct {
             MenuScreen list;
             MenuItem list_items[SETTINGS_LIST_ROWS_MAX];
         };
+        struct {
+            ChoiceScreen picker;
+            const char *options[SAFE_VOLUME_OPTION_COUNT];
+        } safe;
+        struct {
+            ChoiceScreen picker;
+            HiddenStore store;
+            const char *options[HIDDEN_CAPACITY];
+        } hidden;
+        struct {
+            ChoiceScreen picker;
+            const char *options[BUTTON_ROW_COUNT];
+            char labels[PLAYBACK_BUTTON_COUNT][BUTTON_LABEL_BYTES];
+            uint8_t selected;
+            bool action;
+        } buttons;
     };
-    ButtonSettings buttons;
-    MenuScreen backup_menu;
-    MenuItem backup_items[2];
-    HiddenStore hidden;
-    const char *hidden_options[HIDDEN_CAPACITY];
 };
 
 Screen *settings_screens_init(SettingsScreens *screens, SettingsContext context,

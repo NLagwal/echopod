@@ -401,19 +401,29 @@ void player_seek(Player *player, uint32_t position_ms)
 }
 PlayerMark player_repeat_mark(Player *player)
 {
-    if (!player->loaded) {
+    if (!player->loaded || !player->has_track) {
         return PLAYER_MARK_NO_TRACK;
     }
-    uint8_t before = player_status(player).ab_repeat;
-    uint8_t after = hal_audio_repeat_mark(false);
-    if (before == 1 && after == 1) {
+    HalAudioStatus audio = hal_audio_status();
+    if (player->mark_state != 0 && audio.token != player->mark_token) {
+        player->mark_state = 0;
+    }
+    if (player->mark_state == 2) {
+        player->mark_state = 0;
+        return PLAYER_MARK_CLEARED;
+    }
+    if (player->mark_state == 0) {
+        player->mark_token = audio.token;
+        player->mark_a_ms = audio.position_ms;
+        player->mark_state = 1;
+        return PLAYER_MARK_A;
+    }
+    if (audio.position_ms <= player->mark_a_ms) {
         return PLAYER_MARK_REFUSED;
     }
-    if (before == 0 && after == 0) {
-        return PLAYER_MARK_NO_TRACK;
-    }
-    static const PlayerMark MARKS[] = {PLAYER_MARK_CLEARED, PLAYER_MARK_A, PLAYER_MARK_B};
-    return MARKS[after % 3u];
+    player->mark_b_ms = audio.position_ms;
+    player->mark_state = 2;
+    return PLAYER_MARK_B;
 }
 
 void player_change_volume(Player *player, int delta)
@@ -597,6 +607,10 @@ void player_update(Player *player, uint32_t now_ms)
         return;
     }
     HalAudioStatus status = hal_audio_status();
+    if (player->mark_state == 2 && status.token == player->mark_token &&
+        status.position_ms >= player->mark_b_ms) {
+        hal_audio_seek(player->mark_a_ms);
+    }
     if (player->has_next && status.token == player->next_token) {
         advance_to_next(player);
     } else if (status.state == HAL_AUDIO_STOPPED && status.token == player->current_token) {
@@ -696,13 +710,14 @@ PlayerStatus player_status(const Player *player)
     bool known = player->has_track && library_read_track(player->library, player->track, &record);
     HalAudioFormat format = {.codec = HAL_AUDIO_CODEC_UNKNOWN};
     uint32_t position_ms = player->paused_position_ms;
-    uint8_t ab_repeat = 0;
+    uint8_t ab_repeat = player->mark_state;
     if (player->loaded) {
         HalAudioStatus audio = hal_audio_status();
         position_ms = audio.position_ms;
         if (audio.token == player->current_token) {
             format = audio.format;
-            ab_repeat = audio.repeat;
+        } else {
+            ab_repeat = 0;
         }
     }
     return (PlayerStatus){

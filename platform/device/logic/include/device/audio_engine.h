@@ -88,7 +88,6 @@ typedef struct AudioSegment {
     uint32_t token;
     uint32_t start;
     uint32_t base_ms;
-    uint32_t base_sample;
     uint32_t rate;
     AudioTrackInfo track;
     char path[AUDIO_ENGINE_PATH_CAPACITY];
@@ -98,7 +97,6 @@ typedef struct AudioEngineStatus {
     AudioEngineState state;
     uint32_t token;
     uint32_t position_ms;
-    uint32_t position_samples;
     bool failed;
     AudioTrackInfo track;
 } AudioEngineStatus;
@@ -127,11 +125,6 @@ typedef struct AudioEngine {
     uint32_t pending_frames;
     uint32_t pending_offset;
     uint32_t skip_frames;
-    uint32_t loop_a;
-    uint32_t loop_b;
-    uint32_t loop_token;
-    uint32_t decode_limit;
-    uint8_t loop_state;
     bool ended;
     uint32_t end_at;
     bool rate_pending;
@@ -156,8 +149,6 @@ bool audio_engine_play(AudioEngine *engine, const char *path, uint32_t start_ms,
 const char *audio_engine_current_path(const AudioEngine *engine);
 bool audio_engine_queue_next(AudioEngine *engine, const char *path, uint32_t token);
 bool audio_engine_seek(AudioEngine *engine, uint32_t position_ms);
-uint8_t audio_engine_repeat_mark(AudioEngine *engine, bool clear);
-bool audio_engine_restart_at(AudioEngine *engine, uint32_t sample);
 void audio_engine_lead_in(AudioEngine *engine, uint32_t silence_frames, uint32_t ramp_frames);
 void audio_engine_close_source(AudioEngine *engine);
 bool audio_engine_next_pending(const AudioEngine *engine);

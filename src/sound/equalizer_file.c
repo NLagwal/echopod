@@ -66,7 +66,7 @@ static bool magic_valid(const uint8_t *bytes)
     return true;
 }
 
-ECHO_STARTUP_HELPER static bool header_valid(const uint8_t *bytes, uint32_t checksum_field,
+static bool header_valid(const uint8_t *bytes, uint32_t checksum_field,
                                              uint8_t version)
 {
     uint32_t checksum = 0;

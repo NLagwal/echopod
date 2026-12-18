@@ -223,12 +223,6 @@ typedef enum PlaybackButton {
     PLAYBACK_MENU_HOLD,
     PLAYBACK_BUTTON_COUNT
 } PlaybackButton;
-typedef enum TextSize {
-    TEXT_SIZE_SMALL,
-    TEXT_SIZE_MEDIUM,
-    TEXT_SIZE_LARGE,
-    TEXT_SIZE_COUNT
-} TextSize;
 
 enum {
     ACCENT_COUNT = 8,
@@ -258,8 +252,8 @@ enum {
     AUTO_OFF_OPTION_COUNT = 4,
     SETTINGS_V8_FILE_SIZE = 32,
     SETTINGS_V11_FILE_SIZE = 50,
-    SETTINGS_FILE_SIZE = 56,
-    SETTINGS_BUTTONS_FILE_SIZE = 18
+    SETTINGS_BUTTONS_FIELD = 48,
+    SETTINGS_FILE_SIZE = 60
 };
 
 typedef struct Settings {
@@ -280,7 +274,6 @@ typedef struct Settings {
     uint8_t balance;
     bool safe_start_volume;
     uint8_t safe_start_volume_level;
-    TextSize text_size;
     uint8_t button_actions[PLAYBACK_BUTTON_COUNT];
     uint8_t options[SETTINGS_OPTION_COUNT];
 } Settings;
@@ -300,5 +293,3 @@ void settings_encode(const Settings *settings, uint8_t *bytes);
 bool settings_decode(const uint8_t *bytes, uint32_t length, Settings *settings);
 ButtonAction settings_default_button_action(PlaybackButton button);
 ButtonAction settings_button_action(const Settings *settings, PlaybackButton button);
-void settings_buttons_encode(const Settings *settings, uint8_t *bytes);
-bool settings_buttons_decode(const uint8_t *bytes, uint32_t length, Settings *settings);

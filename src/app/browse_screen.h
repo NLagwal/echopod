@@ -7,7 +7,6 @@
 #include "engine/spoken_store.h"
 #include "library/favorites.h"
 #include "library/library_browse.h"
-#include "ui/choice_screen.h"
 #include "ui/list_view.h"
 #include "ui/menu_screen.h"
 #include "ui/screen.h"
@@ -76,9 +75,9 @@ typedef struct BrowsePoolConfig {
 
 typedef struct SongActions {
     MenuScreen menu;
-    ChoiceScreen choice;
     MenuItem items[SONG_ACTION_COUNT];
     uint16_t track;
+    bool confirming;
     uint32_t now_ms;
     char title[BROWSE_LABEL_CAPACITY];
 } SongActions;

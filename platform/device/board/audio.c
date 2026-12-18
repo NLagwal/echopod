@@ -778,33 +778,6 @@ void hal_audio_seek(uint32_t position_ms)
     ensure_engine();
     seek_to(position_ms, engine.state == AUDIO_ENGINE_PAUSED, true);
 }
-uint8_t hal_audio_repeat_mark(bool clear)
-{
-    ensure_engine();
-    update_consumed();
-    audio_engine_observe(&engine, consumed);
-    AudioEngineStatus status = audio_engine_status(&engine);
-    uint8_t before = engine.loop_state;
-    uint8_t after = audio_engine_repeat_mark(&engine, clear);
-    bool restart = (before == 1 && after == 2) || (before == 2 && after == 0);
-    if (restart) {
-        bool paused = engine.state == AUDIO_ENGINE_PAUSED;
-        uint32_t sample = before == 1 ? engine.loop_a : status.position_samples;
-        resting = false;
-        stop_transfer();
-        if (!audio_engine_restart_at(&engine, sample) || !start_output(!paused)) {
-            audio_engine_stop(&engine);
-            return 0;
-        }
-        if (paused) {
-            audio_engine_pause(&engine);
-            set_muted(true);
-            dmac_suspend();
-            paused_since_ms = hal_clock_milliseconds();
-        }
-    }
-    return engine.state == AUDIO_ENGINE_STOPPED ? 0 : after;
-}
 
 static DacCurve output_curve(void)
 {
@@ -996,8 +969,7 @@ HalAudioStatus hal_audio_status(void)
                             .position_ms = status.position_ms,
                             .failed = status.failed,
                             .idle = output_idle(),
-                            .format = format_of(status.track),
-                            .repeat = engine.loop_state};
+                            .format = format_of(status.track)};
 }
 
 static void change_rate(void)

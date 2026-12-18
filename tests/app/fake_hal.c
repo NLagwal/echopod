@@ -49,8 +49,6 @@ typedef struct FakeAudio {
     uint32_t queued_token;
     int seek_count;
     uint32_t last_seek_ms;
-    uint8_t repeat;
-    uint32_t repeat_a_ms;
     uint8_t volume;
     HalAudioGain gain;
     uint8_t filter;
@@ -66,6 +64,7 @@ typedef struct FakeAudio {
 typedef struct WrittenFile {
     char path[PATH_CAPACITY];
     uint8_t bytes[WRITTEN_CAPACITY];
+    uint32_t size;
 } WrittenFile;
 
 typedef struct FakeFile {
@@ -606,7 +605,6 @@ bool hal_audio_play(const char *path, uint32_t start_ms, uint32_t token)
 {
     fake.audio.play_count++;
     fake.audio.next_taken = false;
-    fake.audio.repeat = 0;
     if (fake.audio.refused_plays > 0) {
         fake.audio.refused_plays--;
         fake.audio.status = (HalAudioStatus){
@@ -651,22 +649,6 @@ void hal_audio_seek(uint32_t position_ms)
     fake.audio.seek_count++;
     fake.audio.last_seek_ms = position_ms;
     fake.audio.status.position_ms = position_ms;
-}
-uint8_t hal_audio_repeat_mark(bool clear)
-{
-    if (fake.audio.status.state == HAL_AUDIO_STOPPED) {
-        fake.audio.repeat = 0;
-        return 0;
-    }
-    if (clear || fake.audio.repeat == 2) {
-        fake.audio.repeat = 0;
-    } else if (fake.audio.repeat == 0) {
-        fake.audio.repeat_a_ms = fake.audio.status.position_ms;
-        fake.audio.repeat = 1;
-    } else if (fake.audio.status.position_ms > fake.audio.repeat_a_ms) {
-        fake.audio.repeat = 2;
-    }
-    return fake.audio.repeat;
 }
 
 void hal_audio_set_volume(uint8_t level)
@@ -916,9 +898,7 @@ HalJackPins hal_audio_jack_pins(void)
 
 HalAudioStatus hal_audio_status(void)
 {
-    HalAudioStatus status = fake.audio.status;
-    status.repeat = fake.audio.repeat;
-    return status;
+    return fake.audio.status;
 }
 
 static WrittenFile *written_slot(const char *path)
@@ -955,6 +935,7 @@ bool hal_file_write(const char *path, const void *bytes, uint32_t length)
     }
     copy_path(slot->path, path);
     memcpy(slot->bytes, bytes, length);
+    slot->size = length;
     register_written(path, length);
     fake.write_count++;
     return true;
@@ -966,6 +947,19 @@ const uint8_t *fake_hal_file_bytes(const char *path, uint32_t *size)
         if (strcmp(fake.files[index].path, path) == 0) {
             *size = fake.files[index].size;
             return fake.files[index].bytes;
+        }
+    }
+    *size = 0;
+    return NULL;
+}
+
+const uint8_t *fake_hal_written_bytes(const char *path, uint32_t *size)
+{
+    for (int index = 0; index < FILE_CAPACITY; index++) {
+        if (fake.written[index].path[0] != '\0' &&
+            strcmp(fake.written[index].path, path) == 0) {
+            *size = fake.written[index].size;
+            return fake.written[index].bytes;
         }
     }
     *size = 0;

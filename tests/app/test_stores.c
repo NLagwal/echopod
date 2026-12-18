@@ -110,9 +110,10 @@ static void a_32_byte_version_8_settings_file_loads_and_is_saved_as_version_12(v
     int writes = fake_hal_write_count();
     CHECK(settings_store_save(&settings));
     CHECK_EQUAL(writes + 1, fake_hal_write_count());
-    CHECK_EQUAL(12, settings.saved[VERSION_FIELD]);
     uint32_t size = 0;
-    fake_hal_file_bytes(SETTINGS_STORE_PATH, &size);
+    const uint8_t *saved = fake_hal_written_bytes(SETTINGS_STORE_PATH, &size);
+    CHECK(saved != NULL);
+    CHECK_EQUAL(12, saved[VERSION_FIELD]);
     CHECK_EQUAL(SETTINGS_FILE_SIZE, size);
 }
 
@@ -280,7 +281,6 @@ static void backups_save_and_restore_the_settings(void)
     settings.settings.brightness = BRIGHT;
     CHECK(settings_store_save(&settings));
     CHECK(settings_backup_save());
-    CHECK(settings_backup_present());
     settings.settings.brightness = 3;
     CHECK(settings_store_save(&settings));
     fake_hal_set_reserve_result(HAL_RESERVE_CREATED);
@@ -291,18 +291,15 @@ static void backups_save_and_restore_the_settings(void)
 static void a_corrupted_or_missing_backup_is_refused(void)
 {
     fake_hal_reset();
-    CHECK(!settings_backup_present());
     CHECK(!settings_backup_restore());
     fake_hal_add_file(SETTINGS_BACKUP_PATH, NULL, SETTINGS_BACKUP_FILE_BYTES);
     fake_hal_set_reserve_result(HAL_RESERVE_CREATED);
     CHECK(settings_backup_save());
     uint8_t one = 1;
     CHECK(hal_file_write_at(SETTINGS_BACKUP_PATH, 5, &one, 1));
-    CHECK(!settings_backup_present());
     CHECK(!settings_backup_restore());
     CHECK(settings_backup_save());
     CHECK(hal_file_write_at(SETTINGS_BACKUP_PATH, 17, &one, 1));
-    CHECK(settings_backup_present());
     CHECK(!settings_backup_restore());
 }
 static void hidden_tracks_save_and_load(void)

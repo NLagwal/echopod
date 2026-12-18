@@ -81,6 +81,10 @@ typedef struct Player {
     bool spoken;
     PlayerResume resume;
     Mp4Chapters chapters;
+    uint32_t mark_a_ms;
+    uint32_t mark_b_ms;
+    uint32_t mark_token;
+    uint8_t mark_state;
 } Player;
 
 extern const char PLAYER_RESUME_PATH[];

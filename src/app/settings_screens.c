@@ -14,14 +14,25 @@
 #include "hal/system.h"
 #include "library/library.h"
 #include "theme_store.h"
+#include "ui/list_navigation.h"
+#include "ui/navigation.h"
+
+static SettingsScreens *list_screens;
 
 enum {
     BRIGHTNESS_LEVEL_COUNT = SETTINGS_BRIGHTNESS_MAX - SETTINGS_BRIGHTNESS_MIN + 1,
     MILLISECONDS_PER_MINUTE = 60000,
     SAFE_VOLUME_STEP = 5
 };
-ECHO_RESIDENT static const char *const SAFE_VOLUME_LEVELS[SAFE_VOLUME_OPTION_COUNT] = {
+static const char *const SAFE_VOLUME_LEVELS[SAFE_VOLUME_OPTION_COUNT] = {
     "", "10", "15", "20", "25", "30", "35", "40"};
+static const StringId BACKUP_OPTIONS[2] = {STR_BACK_UP, STR_RESTORE};
+static int no_mark(const void *context)
+{
+    (void)context;
+    return -1;
+}
+static void backup_choose(void *context, int index);
 
 ECHO_RESIDENT static const StringId SHUFFLE_OPTIONS[SHUFFLE_MODE_COUNT] = {
     STR_OFF, STR_SETTINGS_SONGS, STR_MENU_ALBUMS};
@@ -336,9 +347,9 @@ static void choose_language(void *context, int index)
     toast_show(settings->toast, i18n_text(STR_LANGUAGE_RESTART), hal_clock_milliseconds());
 }
 
-static uint8_t *option_of(const SettingsEntry *entry)
+static uint8_t *option_of(const SettingChoice *choice)
 {
-    return &entry->owner->context.store->settings.options[entry->choice->slot - 1];
+    return &list_screens->context.store->settings.options[choice->slot - 1];
 }
 
 static int current_slot(const void *context)
@@ -348,11 +359,10 @@ static int current_slot(const void *context)
 
 static void choose_slot(void *context, int index)
 {
-    SettingsEntry *entry = context;
-    SettingsContext *settings = &entry->owner->context;
-    *option_of(entry) = (uint8_t)index;
-    if (entry->choice->slot - 1 == OPTION_USB_PROMPT ||
-        entry->choice->slot - 1 == OPTION_REPLAY_GAIN) {
+    const SettingChoice *choice = context;
+    SettingsContext *settings = &list_screens->context;
+    *option_of(choice) = (uint8_t)index;
+    if (choice->slot - 1 == OPTION_USB_PROMPT || choice->slot - 1 == OPTION_REPLAY_GAIN) {
         apply_and_save(settings);
     } else {
         save(settings);
@@ -361,17 +371,6 @@ static void choose_slot(void *context, int index)
 
 #define OPTION_CHOICE(title, options, option)                                                      \
     {title, options, NULL, (int)(sizeof options / sizeof options[0]), NULL, NULL, NULL, option + 1}
-static const StringId TEXT_SIZE_OPTIONS[TEXT_SIZE_COUNT] = {STR_SETTINGS_SMALL, STR_SETTINGS_MEDIUM,
-                                                            STR_SETTINGS_LARGE};
-static int current_text_size(const void *context)
-{
-    return (int)settings_of(context)->text_size;
-}
-static void choose_text_size(void *context, int index)
-{
-    editable_settings(context)->text_size = (TextSize)index;
-    save(context);
-}
 static int current_safe_volume(const void *context)
 {
     const Settings *settings = settings_of(context);
@@ -393,13 +392,7 @@ static void choose_safe_volume(void *context, int index)
 }
 static const char *describe_safe_volume(int current)
 {
-    static char text[8];
-    if (current == 0) {
-        return i18n_text(STR_OFF);
-    }
-    StringBuilder builder = string_builder_make(text, sizeof text);
-    string_builder_append_unsigned(&builder, (uint32_t)(current + 1) * SAFE_VOLUME_STEP);
-    return text;
+    return current == 0 ? i18n_text(STR_OFF) : SAFE_VOLUME_LEVELS[current];
 }
 
 ECHO_RESIDENT static const SettingChoice CHOICES[SETTINGS_CHOICE_COUNT] = {
@@ -454,8 +447,7 @@ ECHO_RESIDENT static const SettingChoice CHOICES[SETTINGS_CHOICE_COUNT] = {
     OPTION_CHOICE(STR_SETTINGS_PLAY_MODE_ICONS, SWITCH_OPTIONS, OPTION_PLAY_MODE_ICONS),
     {STR_SETTINGS_SAFE_START_VOLUME, NULL, NULL, SAFE_VOLUME_OPTION_COUNT, current_safe_volume,
      choose_safe_volume, describe_safe_volume, 0},
-    {STR_SETTINGS_TEXT_SIZE, TEXT_SIZE_OPTIONS, NULL, TEXT_SIZE_COUNT, current_text_size,
-     choose_text_size, NULL, 0},
+    {STR_SETTINGS_BACKUP, BACKUP_OPTIONS, NULL, 2, no_mark, backup_choose, NULL, 0},
 };
 
 static int current_theme(const void *context)
@@ -486,9 +478,9 @@ static int current_accent(const void *context)
     return default_theme_accent(theme_store_package(), current_slot(context));
 }
 
-static ScreenAction open_accent_choice(SettingsEntry *entry)
+static ScreenAction open_accent_choice(const SettingChoice *choice)
 {
-    SettingsScreens *screens = entry->owner;
+    SettingsScreens *screens = list_screens;
     const ThemePackage *package = theme_store_package();
     const char **options = theme_store_options();
     int count = package != NULL && options != NULL ? package->accent_count : 0;
@@ -496,20 +488,20 @@ static ScreenAction open_accent_choice(SettingsEntry *entry)
         options[accent] = accent_name(accent);
     }
     ChoiceConfig config = {
-        .title = i18n_text(entry->choice->title),
+        .title = i18n_text(choice->title),
         .options = options,
         .option_count = count,
         .current = current_accent,
         .choose = choose_slot,
-        .context = entry,
+        .context = (void *)(uintptr_t)choice,
         .theme = screens->theme,
     };
     return screen_action_push(choice_screen_init(&screens->choice, config));
 }
 
-static ScreenAction open_theme_choice(SettingsEntry *entry)
+static ScreenAction open_theme_choice(const SettingChoice *choice)
 {
-    SettingsScreens *screens = entry->owner;
+    SettingsScreens *screens = list_screens;
     const char **options = theme_store_options();
     int files = options != NULL ? theme_store_scan() : 0;
     for (int theme = 0; options != NULL && theme < THEME_COUNT + files; theme++) {
@@ -517,49 +509,49 @@ static ScreenAction open_theme_choice(SettingsEntry *entry)
                                              : theme_store_name(theme - THEME_COUNT);
     }
     ChoiceConfig config = {
-        .title = i18n_text(entry->choice->title),
+        .title = i18n_text(choice->title),
         .options = options,
-        .option_ids = options != NULL ? NULL : entry->choice->options,
+        .option_ids = options != NULL ? NULL : choice->options,
         .option_count = THEME_COUNT + files,
         .current = current_theme,
         .choose = choose_theme,
-        .context = entry,
+        .context = (void *)(uintptr_t)choice,
         .theme = screens->theme,
     };
     return screen_action_push(choice_screen_init(&screens->choice, config));
 }
 
-static ScreenAction open_safe_volume_choice(SettingsEntry *entry)
+static ScreenAction open_safe_volume_choice(const SettingChoice *choice)
 {
-    SettingsScreens *screens = entry->owner;
-    screens->safe_volume_options[0] = i18n_text(STR_OFF);
+    SettingsScreens *screens = list_screens;
+    screens->safe.options[0] = i18n_text(STR_OFF);
     for (int index = 1; index < SAFE_VOLUME_OPTION_COUNT; index++) {
-        screens->safe_volume_options[index] = SAFE_VOLUME_LEVELS[index];
+        screens->safe.options[index] = SAFE_VOLUME_LEVELS[index];
     }
     ChoiceConfig config = {
-        .title = i18n_text(entry->choice->title),
-        .options = screens->safe_volume_options,
+        .title = i18n_text(choice->title),
+        .options = screens->safe.options,
         .option_count = SAFE_VOLUME_OPTION_COUNT,
         .current = current_safe_volume,
         .choose = choose_safe_volume,
         .context = &screens->context,
         .theme = screens->theme,
     };
-    return screen_action_push(choice_screen_init(&screens->choice, config));
+    return screen_action_push(choice_screen_init(&screens->safe.picker, config));
 }
+
 static ScreenAction open_choice(void *context)
 {
-    SettingsEntry *entry = context;
-    SettingsScreens *screens = entry->owner;
-    const SettingChoice *choice = entry->choice;
-    if (entry->choice->title == STR_SETTINGS_SAFE_START_VOLUME && entry->choice->slot == 0) {
-        return open_safe_volume_choice(entry);
+    const SettingChoice *choice = context;
+    SettingsScreens *screens = list_screens;
+    if (choice->title == STR_SETTINGS_SAFE_START_VOLUME && choice->slot == 0) {
+        return open_safe_volume_choice(choice);
     }
     if (choice->slot - 1 == OPTION_THEME) {
-        return open_theme_choice(entry);
+        return open_theme_choice(choice);
     }
     if (choice->slot - 1 == OPTION_ACCENT) {
-        return open_accent_choice(entry);
+        return open_accent_choice(choice);
     }
     bool slot = choice->slot != 0;
     ChoiceConfig config = {
@@ -569,7 +561,7 @@ static ScreenAction open_choice(void *context)
         .option_count = choice->option_count,
         .current = slot ? current_slot : choice->current,
         .choose = slot ? choose_slot : choice->choose,
-        .context = slot ? (void *)entry : &screens->context,
+        .context = slot ? (void *)(uintptr_t)choice : &screens->context,
         .theme = screens->theme,
     };
     return screen_action_push(choice_screen_init(&screens->choice, config));
@@ -577,27 +569,28 @@ static ScreenAction open_choice(void *context)
 
 static const char *choice_value(const void *context)
 {
-    const SettingsEntry *entry = context;
-    int current = entry->choice->slot != 0 ? current_slot(entry)
-                                           : entry->choice->current(&entry->owner->context);
-    if (entry->choice->slot - 1 == OPTION_THEME && theme_store_card()) {
+    const SettingChoice *choice = context;
+    const SettingsScreens *screens = list_screens;
+    int current = choice->slot != 0 ? current_slot(choice)
+                                    : choice->current(&screens->context);
+    if (choice->slot - 1 == OPTION_THEME && theme_store_card()) {
         return theme_store_package()->name;
     }
-    if (entry->choice->slot - 1 == OPTION_ACCENT) {
+    if (choice->slot - 1 == OPTION_ACCENT) {
         return default_theme_takes_accent(theme_store_package())
-                   ? accent_name(current_accent(entry))
+                   ? accent_name(current_accent(choice))
                    : "";
     }
-    if (current < 0 || current >= entry->choice->option_count) {
+    if (current < 0 || current >= choice->option_count) {
         return "";
     }
-    if (entry->choice->describe != NULL) {
-        return entry->choice->describe(current);
+    if (choice->describe != NULL) {
+        return choice->describe(current);
     }
-    if (entry->choice->options != NULL) {
-        return i18n_text(entry->choice->options[current]);
+    if (choice->options != NULL) {
+        return i18n_text(choice->options[current]);
     }
-    return entry->choice->plain_options[current];
+    return choice->plain_options[current];
 }
 
 static ScreenAction request_rescan(void *context)
@@ -636,7 +629,6 @@ static const char *about_capacity_value(const void *context)
     return about_capacity;
 }
 
-static SettingsScreens *list_screens;
 
 static const char *about_count(const void *context, LibrarySection section, char *output,
                               size_t capacity)
@@ -780,14 +772,13 @@ enum {
     CHOICE_REPLAY_GAIN,
     CHOICE_PLAY_MODE_ICONS,
     CHOICE_SAFE_VOLUME,
-    CHOICE_TEXT_SIZE,
+    CHOICE_BACKUP,
     ROW_BLUETOOTH = SETTINGS_CHOICE_COUNT,
     ROW_EQUALIZER,
     ROW_DATE_TIME,
     ROW_FOLDERS,
     ROW_RESCAN,
     ROW_ABOUT,
-    ROW_SETTINGS_BACKUP,
     ROW_BUTTON_SETUP,
     ROW_HIDDEN_SONGS,
     ROW_HOME_MENU,
@@ -807,65 +798,140 @@ typedef struct SettingsGroupRows {
     uint8_t count;
 } SettingsGroupRows;
 
-static void button_settings_changed(void *context, Settings *settings)
+static const StringId BUTTON_ACTION_LABELS[BUTTON_ACTION_COUNT] = {
+    STR_BUTTONS_ACTION_DEFAULT,     STR_OFF,
+    STR_BUTTONS_ACTION_PLAY_PAUSE,  STR_MENU_UP_NEXT,
+    STR_BUTTONS_ACTION_AB_REPEAT,   STR_SETTINGS_NEXT_TRACK,
+    STR_BUTTONS_ACTION_PREVIOUS,    STR_BUTTONS_ACTION_VOLUME_UP,
+    STR_BUTTONS_ACTION_VOLUME_DOWN, STR_BUTTONS_ACTION_HOME,
+};
+typedef struct ButtonLabel {
+    StringId name;
+    char sign;
+    StringId suffix;
+} ButtonLabel;
+static const ButtonLabel BUTTON_LABELS[PLAYBACK_BUTTON_COUNT] = {
+    {STR_MENU_VOLUME, '+', STR_BUTTONS_TAP}, {STR_MENU_VOLUME, '+', STR_BUTTONS_HOLD},
+    {STR_MENU_VOLUME, '-', STR_BUTTONS_TAP}, {STR_MENU_VOLUME, '-', STR_BUTTONS_HOLD},
+    {STR_BUTTONS_PLAY, 0, STR_BUTTONS_TAP},  {STR_BUTTONS_PLAY, 0, STR_BUTTONS_HOLD},
+    {STR_BUTTONS_MENU, 0, STR_BUTTONS_TAP},  {STR_BUTTONS_MENU, 0, STR_BUTTONS_HOLD},
+};
+static ScreenAction button_key(void *context, KeyEvent event, uint32_t now_ms);
+static int button_action_current(const void *context)
 {
-    (void)settings;
-    save(context);
+    const SettingsScreens *screens = context;
+    return screens->context.store->settings.button_actions[screens->buttons.selected];
+}
+static void button_show(SettingsScreens *screens, bool action)
+{
+    screens->buttons.action = action;
+    ChoiceConfig config = {.current = action ? button_action_current : no_mark,
+                           .context = screens,
+                           .theme = screens->theme};
+    int selected = screens->buttons.selected;
+    if (action) {
+        config.title = screens->buttons.labels[selected];
+        config.option_ids = BUTTON_ACTION_LABELS;
+        config.option_count = BUTTON_ACTION_COUNT;
+        selected = screens->context.store->settings.button_actions[selected];
+    } else {
+        config.title = i18n_text(STR_SETTINGS_BUTTONS);
+        config.options = screens->buttons.options;
+        config.option_count = BUTTON_ROW_COUNT;
+    }
+    ChoiceScreen *picker = &screens->buttons.picker;
+    choice_screen_init(picker, config);
+    picker->screen.handle_key = button_key;
+    list_view_select(&picker->list, selected, picker->now_ms);
+}
+static ScreenAction button_select(void *context, int index)
+{
+    SettingsScreens *screens = context;
+    if (!screens->buttons.action) {
+        if (index < PLAYBACK_BUTTON_COUNT) {
+            screens->buttons.selected = (uint8_t)index;
+            button_show(screens, true);
+        } else {
+            for (int at = 0; at < PLAYBACK_BUTTON_COUNT; at++) {
+                screens->context.store->settings.button_actions[at] = BUTTON_ACTION_DEFAULT;
+            }
+            save(&screens->context);
+        }
+        return screen_action_none();
+    }
+    if (index >= 0 && index < BUTTON_ACTION_COUNT) {
+        screens->context.store->settings.button_actions[screens->buttons.selected] =
+            (uint8_t)index;
+        save(&screens->context);
+    }
+    button_show(screens, false);
+    return screen_action_none();
+}
+static ScreenAction button_key(void *context, KeyEvent event, uint32_t now_ms)
+{
+    ChoiceScreen *picker = context;
+    SettingsScreens *screens = picker->config.context;
+    if (screens->buttons.action && navigation_from_key(event).intent == NAVIGATION_BACK) {
+        button_show(screens, false);
+        return screen_action_none();
+    }
+    ListSelection selection = {.select = button_select, .hold = NULL, .context = screens};
+    return list_navigation_handle(&picker->list, event, now_ms, selection);
+}
+static char *button_label_part(char *out, char *end, const char *text)
+{
+    while (*text != '\0' && out < end) {
+        *out++ = *text++;
+    }
+    return out;
+}
+static void button_labels_build(SettingsScreens *screens)
+{
+    for (int index = 0; index < PLAYBACK_BUTTON_COUNT; index++) {
+        const ButtonLabel *label = &BUTTON_LABELS[index];
+        char *out = screens->buttons.labels[index];
+        char *end = out + BUTTON_LABEL_BYTES - 1;
+        out = button_label_part(out, end, i18n_text(label->name));
+        if (label->sign != 0 && out < end) {
+            *out++ = label->sign;
+        }
+        if (out < end) {
+            *out++ = ' ';
+        }
+        out = button_label_part(out, end, i18n_text(label->suffix));
+        *out = '\0';
+        screens->buttons.options[index] = screens->buttons.labels[index];
+    }
+    screens->buttons.options[PLAYBACK_BUTTON_COUNT] = i18n_text(STR_BUTTONS_RESET);
 }
 static ScreenAction open_button_settings(void *context)
 {
     SettingsScreens *screens = context;
-    ButtonSettingsConfig config = {.settings = &screens->context.store->settings,
-                                   .theme = screens->theme,
-                                   .changed = button_settings_changed,
-                                   .context = &screens->context};
-    return screen_action_push(button_settings_init(&screens->buttons, config));
+    button_labels_build(screens);
+    screens->buttons.selected = 0;
+    button_show(screens, false);
+    return screen_action_push(&screens->buttons.picker.screen);
 }
-static ScreenAction backup_settings(void *context)
+static void backup_choose(void *context, int index)
 {
-    SettingsScreens *screens = context;
-    bool ok = settings_backup_save();
-    toast_show(screens->context.toast, i18n_text(ok ? STR_BACKED_UP : STR_BACKUP_FAILED),
-               hal_clock_milliseconds());
-    return screen_action_none();
-}
-static ScreenAction restore_settings(void *context)
-{
-    SettingsScreens *screens = context;
-    bool ok = settings_backup_restore();
-    toast_show(screens->context.toast, i18n_text(ok ? STR_SETTINGS_RESTORED : STR_RESTORE_FAILED),
-               hal_clock_milliseconds());
-    if (ok) {
+    SettingsContext *settings = context;
+    bool ok = index == 0 ? settings_backup_save() : settings_backup_restore();
+    StringId text = index == 0 ? (ok ? STR_BACKED_UP : STR_BACKUP_FAILED)
+                              : (ok ? STR_SETTINGS_RESTORED : STR_RESTORE_FAILED);
+    toast_show(settings->toast, i18n_text(text), hal_clock_milliseconds());
+    if (index != 0 && ok) {
         app_reload_settings_files();
     }
-    return screen_action_none();
-}
-static ScreenAction open_settings_backup(void *context)
-{
-    SettingsScreens *screens = context;
-    screens->backup_items[0] =
-        (MenuItem){.label = i18n_text(STR_BACK_UP), .select = backup_settings, .context = screens};
-    screens->backup_items[1] =
-        (MenuItem){.label = i18n_text(STR_RESTORE), .select = restore_settings, .context = screens};
-    MenuConfig config = {.title = i18n_text(STR_SETTINGS_BACKUP),
-                         .items = screens->backup_items,
-                         .item_count = 2,
-                         .theme = screens->theme};
-    return screen_action_push(menu_screen_init(&screens->backup_menu, config));
-}
-static int hidden_current(const void *context)
-{
-    (void)context;
-    return 0;
 }
 static void hidden_choose(void *context, int index)
 {
     SettingsScreens *screens = context;
-    if (index < 0 || index >= screens->hidden.count) {
+    HiddenStore *store = &screens->hidden.store;
+    if (index < 0 || index >= store->count) {
         return;
     }
-    hidden_store_remove(&screens->hidden, index);
-    bool saved = hidden_store_save(&screens->hidden);
+    hidden_store_remove(store, index);
+    bool saved = hidden_store_save(store);
     toast_show(screens->context.toast, i18n_text(saved ? STR_SONG_SHOWN : STR_SONG_ACTION_FAILED),
                hal_clock_milliseconds());
     if (saved && screens->context.rescan_requested != NULL) {
@@ -875,31 +941,32 @@ static void hidden_choose(void *context, int index)
 static ScreenAction open_hidden_songs(void *context)
 {
     SettingsScreens *screens = context;
-    hidden_store_load(&screens->hidden);
-    if (screens->hidden.count == 0) {
+    hidden_store_load(&screens->hidden.store);
+    if (screens->hidden.store.count == 0) {
         toast_show(screens->context.toast, i18n_text(STR_HIDDEN_NONE), hal_clock_milliseconds());
         return screen_action_none();
     }
-    for (int index = 0; index < screens->hidden.count; index++) {
-        screens->hidden_options[index] = screens->hidden.records[index].label;
+    for (int index = 0; index < screens->hidden.store.count; index++) {
+        screens->hidden.options[index] = screens->hidden.store.records[index].label;
     }
-    ChoiceConfig config = {.title = i18n_text(STR_HIDDEN_SONGS),
-                           .options = screens->hidden_options,
-                           .option_count = screens->hidden.count,
-                           .current = hidden_current,
-                           .choose = hidden_choose,
-                           .context = screens,
-                           .theme = screens->theme};
-    return screen_action_push(choice_screen_init(&screens->choice, config));
+    ChoiceConfig config = {
+        .title = i18n_text(STR_HIDDEN_SONGS),
+        .options = screens->hidden.options,
+        .option_count = screens->hidden.store.count,
+        .current = no_mark,
+        .choose = hidden_choose,
+        .context = screens,
+        .theme = screens->theme,
+    };
+    return screen_action_push(choice_screen_init(&screens->hidden.picker, config));
 }
-ECHO_RESIDENT static const SettingsLink LINKS[ROW_HOME_MENU - ROW_BLUETOOTH] = {
+static const SettingsLink LINKS[ROW_HOME_MENU - ROW_BLUETOOTH] = {
     {STR_BT_TITLE, bluetooth_screen_open, bluetooth_screen_summary},
     {STR_SETTINGS_EQUALIZER, equalizer_screen_open, equalizer_screen_summary},
     {STR_SETTINGS_DATE_TIME, date_time_screen_open, date_time_screen_summary},
     {STR_SETTINGS_MUSIC_FOLDERS, folders_screen_open, folders_screen_summary},
     {STR_SETTINGS_RESCAN, request_rescan, NULL},
     {STR_SETTINGS_ABOUT, open_about, NULL},
-    {STR_SETTINGS_BACKUP, open_settings_backup, NULL},
     {STR_BUTTONS_CONFIGURE, open_button_settings, NULL},
     {STR_HIDDEN_SONGS, open_hidden_songs, NULL},
 };
@@ -932,7 +999,6 @@ ECHO_RESIDENT static const uint8_t ROWS[] = {CHOICE_SHUFFLE,
                                              CHOICE_STATUS_BAR,
                                              CHOICE_CLOCK,
                                              CHOICE_PLAY_MODE_ICONS,
-                                             CHOICE_TEXT_SIZE,
                                              ROW_FOLDERS,
                                              ROW_RESCAN,
                                              ROW_MUSIC_MENU,
@@ -956,12 +1022,12 @@ ECHO_RESIDENT static const uint8_t ROWS[] = {CHOICE_SHUFFLE,
                                              CHOICE_USB_MODE,
                                              CHOICE_USB_PROMPT,
                                              ROW_ABOUT,
-                                             ROW_SETTINGS_BACKUP};
+                                             CHOICE_BACKUP};
 
 enum {
     SOUND_ROWS = 7,
     DISPLAY_FIRST = SETTINGS_TOP_COUNT + SOUND_ROWS,
-    DISPLAY_ROWS = 12,
+    DISPLAY_ROWS = 11,
     LIBRARY_FIRST = DISPLAY_FIRST + DISPLAY_ROWS,
     LIBRARY_ROWS = 12,
     BUTTONS_FIRST = LIBRARY_FIRST + LIBRARY_ROWS,
@@ -978,8 +1044,8 @@ ECHO_RESIDENT static const SettingsGroupRows GROUPS[SETTINGS_GROUP_COUNT] = {
     {STR_SETTINGS_SYSTEM, SYSTEM_FIRST, SYSTEM_ROWS}};
 
 _Static_assert(sizeof ROWS == SYSTEM_FIRST + SYSTEM_ROWS, "the System group ends the rows");
-_Static_assert((int)DISPLAY_ROWS == (int)SETTINGS_GROUP_ROWS_MAX,
-               "the Display group is the longest and sizes the row buffer");
+_Static_assert((int)LIBRARY_ROWS == (int)SETTINGS_GROUP_ROWS_MAX,
+               "the Library group is the longest and sizes the row buffer");
 _Static_assert((int)SOUND_ROWS < (int)SETTINGS_GROUP_ROWS_MAX &&
                    (int)LIBRARY_ROWS <= (int)SETTINGS_GROUP_ROWS_MAX,
                "the other groups fit the row buffer");
@@ -988,12 +1054,12 @@ static ScreenAction open_group(void *context);
 
 static bool choice_shown(const void *context)
 {
-    const SettingsEntry *entry = context;
+    const SettingChoice *choice = context;
     const ThemePackage *package = theme_store_package();
-    if (entry->choice == &CHOICES[CHOICE_ACCENT]) {
+    if (choice == &CHOICES[CHOICE_ACCENT]) {
         return default_theme_takes_accent(package);
     }
-    return entry->choice != &CHOICES[CHOICE_HIGHLIGHT] || default_theme_takes_highlight(package);
+    return choice != &CHOICES[CHOICE_HIGHLIGHT] || default_theme_takes_highlight(package);
 }
 
 static MenuItem row_item(SettingsScreens *screens, int row)
@@ -1007,18 +1073,20 @@ static MenuItem row_item(SettingsScreens *screens, int row)
                           .opens = true};
     }
     if (row < SETTINGS_CHOICE_COUNT) {
-        return (MenuItem){.label = i18n_text(CHOICES[row].title),
+        const SettingChoice *choice = &CHOICES[row];
+        return (MenuItem){.label = i18n_text(choice->title),
                           .select = open_choice,
-                          .context = &screens->entries[row],
+                          .context = (void *)(uintptr_t)choice,
                           .value = choice_value,
                           .opens = true,
                           .shown = choice_shown,
-                          .shown_context = &screens->entries[row]};
+                          .shown_context = (const void *)choice};
     }
     if (row >= ROW_GROUP) {
-        return (MenuItem){.label = i18n_text(GROUPS[row - ROW_GROUP].title),
+        const SettingsGroupRows *group = &GROUPS[row - ROW_GROUP];
+        return (MenuItem){.label = i18n_text(group->title),
                           .select = open_group,
-                          .context = &screens->links[row - ROW_GROUP],
+                          .context = (void *)(uintptr_t)group,
                           .opens = true};
     }
     SettingsContext *settings = &screens->context;
@@ -1027,7 +1095,6 @@ static MenuItem row_item(SettingsScreens *screens, int row)
                         settings->date_time,
                         settings->folders,
                         settings,
-                        screens,
                         screens,
                         screens,
                         screens};
@@ -1048,9 +1115,9 @@ static void fill_rows(SettingsScreens *screens, MenuItem *items, int first, int 
 
 static ScreenAction open_group(void *context)
 {
-    SettingsGroupLink *link = context;
-    SettingsScreens *screens = link->owner;
-    const SettingsGroupRows *group = &GROUPS[link->group];
+    const SettingsGroupRows *group = context;
+    SettingsScreens *screens = list_screens;
+    int index = (int)(group - GROUPS);
     screens->selected[screens->shown] = (uint8_t)screens->group.list.selected;
     fill_rows(screens, screens->rows, group->first, group->count);
     MenuConfig menu = {.title = i18n_text(group->title),
@@ -1058,8 +1125,8 @@ static ScreenAction open_group(void *context)
                        .item_count = group->count,
                        .theme = screens->theme};
     menu_screen_init(&screens->group, menu);
-    list_view_select(&screens->group.list, screens->selected[link->group], 0);
-    screens->shown = link->group;
+    list_view_select(&screens->group.list, screens->selected[index], 0);
+    screens->shown = (uint8_t)index;
     return screen_action_push(&screens->group.screen);
 }
 
@@ -1070,11 +1137,7 @@ Screen *settings_screens_init(SettingsScreens *screens, SettingsContext context,
     screens->theme = theme;
     screens->shown = 0;
     screens->group.list.selected = 0;
-    for (int index = 0; index < SETTINGS_CHOICE_COUNT; index++) {
-        screens->entries[index] = (SettingsEntry){.choice = &CHOICES[index], .owner = screens};
-    }
     for (int group = 0; group < SETTINGS_GROUP_COUNT; group++) {
-        screens->links[group] = (SettingsGroupLink){.owner = screens, .group = (uint8_t)group};
         screens->selected[group] = 0;
     }
     fill_rows(screens, screens->items, 0, SETTINGS_TOP_COUNT);

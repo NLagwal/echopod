@@ -2,7 +2,6 @@
 
 #include <stdbool.h>
 #include <stddef.h>
-#include <string.h>
 
 #include "core/i18n.h"
 #include "core/string_builder.h"
@@ -579,8 +578,9 @@ static ScreenAction queue_song(BrowsePool *pool, bool next)
     return screen_action_pop();
 }
 
-static bool song_relative_path(BrowsePool *pool, uint16_t track, char *relative, size_t capacity,
-                               char *label, size_t label_capacity)
+static __attribute__((noinline)) bool song_relative_path(BrowsePool *pool, uint16_t track,
+                                                         char *relative, size_t capacity,
+                                                         char *label, size_t label_capacity)
 {
     LibraryTrack record;
     const Library *library = pool->config.library;
@@ -591,6 +591,9 @@ static bool song_relative_path(BrowsePool *pool, uint16_t track, char *relative,
     size_t start = 0;
     for (size_t index = 0; relative[index] != '\0'; index++) {
         start = relative[index] == '/' ? index + 1 : start;
+    }
+    if (label == NULL) {
+        return true;
     }
     size_t length = 0;
     while (relative[start + length] != '\0' && length + 1 < label_capacity) {
@@ -606,7 +609,7 @@ static void note_rescan(BrowsePool *pool)
         *pool->config.rescan_requested = true;
     }
 }
-static bool delete_path_allowed(const char *path)
+static __attribute__((noinline)) bool delete_path_allowed(const char *path)
 {
     if (path == NULL || path[0] == '\0' || path[0] == '/') {
         return false;
@@ -643,30 +646,28 @@ static ScreenAction hide_song(void *context)
     }
     return screen_action_pop();
 }
-static const StringId DELETE_OPTIONS[2] = {STR_CANCEL, STR_MENU_DELETE};
-static int delete_current(const void *context)
+static ScreenAction play_song_next(void *context)
 {
-    (void)context;
-    return 0;
+    return queue_song(context, true);
 }
-static void delete_choose(void *context, int index)
+static ScreenAction add_song_to_up_next(void *context)
+{
+    return queue_song(context, false);
+}
+static ScreenAction delete_song(void *context)
 {
     BrowsePool *pool = context;
-    if (index != 1) {
-        return;
-    }
     SongActions *actions = &pool->song_actions;
-    char relative[PLAYER_PATH_CAPACITY];
-    char label[HIDDEN_LABEL_BYTES];
-    char rooted[PLAYER_PATH_CAPACITY + 1];
-    bool ok =
-        song_relative_path(pool, actions->track, relative, sizeof relative, label, sizeof label) &&
-        delete_path_allowed(relative);
-    if (ok) {
-        rooted[0] = '/';
-        strcpy(rooted + 1, relative);
-        ok = hal_file_delete(rooted);
+    if (!actions->confirming) {
+        actions->confirming = true;
+        actions->items[3].label = i18n_text(STR_DELETE_QUESTION);
+        return screen_action_none();
     }
+    char rooted[PLAYER_PATH_CAPACITY + 1];
+    rooted[0] = '/';
+    bool ok = song_relative_path(pool, actions->track, rooted + 1, PLAYER_PATH_CAPACITY, NULL,
+                                 0) &&
+               delete_path_allowed(rooted + 1) && hal_file_delete(rooted);
     if (ok) {
         note_rescan(pool);
     }
@@ -674,37 +675,15 @@ static void delete_choose(void *context, int index)
         toast_show(pool->config.toast, i18n_text(ok ? STR_FILE_DELETED : STR_SONG_ACTION_FAILED),
                    hal_clock_milliseconds());
     }
+    return screen_action_pop();
 }
-static ScreenAction delete_song(void *context)
-{
-    BrowsePool *pool = context;
-    SongActions *actions = &pool->song_actions;
-    ChoiceConfig config = {.title = i18n_text(STR_DELETE_QUESTION),
-                           .options = NULL,
-                           .option_ids = DELETE_OPTIONS,
-                           .option_count = 2,
-                           .current = delete_current,
-                           .choose = delete_choose,
-                           .context = pool,
-                           .theme = pool->config.theme};
-    return screen_action_push(choice_screen_init(&actions->choice, config));
-}
-static ScreenAction play_song_next(void *context)
-{
-    return queue_song(context, true);
-}
-
-static ScreenAction add_song_to_up_next(void *context)
-{
-    return queue_song(context, false);
-}
-
 static ScreenAction open_song_actions(BrowseScreen *browse, int index, uint16_t track)
 {
     BrowsePool *pool = browse->pool;
     SongActions *actions = &pool->song_actions;
     actions->track = track;
     actions->now_ms = browse->now_ms;
+    actions->confirming = false;
     StringBuilder title = string_builder_make(actions->title, sizeof actions->title);
     string_builder_append(&title, row_label(browse, index));
     actions->items[0] = (MenuItem){
@@ -722,7 +701,6 @@ static ScreenAction open_song_actions(BrowseScreen *browse, int index, uint16_t 
                          .theme = pool->config.theme};
     return screen_action_push(menu_screen_init(&actions->menu, config));
 }
-
 static ScreenAction hold_row(void *context, int index)
 {
     BrowseScreen *browse = context;

@@ -35,6 +35,8 @@ enum {
 
 static uint32_t spent[TIME_SLOTS * 2];
 static uint32_t pass;
+static uint32_t hidden_keys[HIDDEN_CAPACITY];
+static uint8_t hidden_count;
 
 static void spend(uint32_t kind, uint32_t since)
 {
@@ -53,7 +55,6 @@ typedef struct RescanFiles {
     RescanProgress progress;
     const char *folder;
     const MusicFolders *skip;
-    const HiddenStore *hidden;
 } RescanFiles;
 
 static bool open_dir(void *context, const char *path)
@@ -108,8 +109,13 @@ static bool open_file(void *context, const char *path, ByteSource *source, uint3
 {
     RescanFiles *files = context;
     const char *relative = path[0] == '/' ? path + 1 : path;
-    if (files->hidden != NULL && hidden_store_contains(files->hidden, hidden_store_key(relative))) {
-        return false;
+    if (hidden_count > 0) {
+        uint32_t key = hidden_store_key(relative);
+        for (uint8_t index = 0; index < hidden_count; index++) {
+            if (hidden_keys[index] == key) {
+                return false;
+            }
+        }
     }
     uint32_t since = hal_clock_microseconds();
     bool opened = hal_file_open(&files->file, path);
@@ -287,9 +293,7 @@ RescanOutcome library_rescan_run(RescanProgress progress)
     MusicFolders skip;
     folders_store_load(&skip);
     files.skip = &skip;
-    static HiddenStore hidden;
-    hidden_store_load(&hidden);
-    files.hidden = &hidden;
+    hidden_store_load_keys(hidden_keys, &hidden_count);
     uint32_t size = 0;
     void *memory = hal_system_borrow_scratch(&size);
     uint32_t listing_size = 0;

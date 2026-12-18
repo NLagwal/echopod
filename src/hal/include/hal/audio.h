@@ -82,7 +82,6 @@ typedef struct HalAudioStatus {
     bool failed;
     bool idle;
     HalAudioFormat format;
-    uint8_t repeat;
 } HalAudioStatus;
 
 typedef struct HalAudioStats {
@@ -137,7 +136,6 @@ bool hal_audio_queue_next(const char *path, uint32_t token);
 void hal_audio_pause(void);
 void hal_audio_resume(void);
 void hal_audio_seek(uint32_t position_ms);
-uint8_t hal_audio_repeat_mark(bool clear);
 void hal_audio_set_volume(uint8_t level);
 void hal_audio_set_gain(HalAudioGain gain);
 void hal_audio_set_filter(uint8_t filter);

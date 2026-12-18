@@ -1,10 +1,8 @@
 add_library(echo_app STATIC
-    ab_repeat.c
     app.c
     app_screens.c
     bluetooth_link.c
     browse_screen.c
-    button_settings.c
     default_theme.c
     diagnostics_values.c
     diagnostics_rows.c
