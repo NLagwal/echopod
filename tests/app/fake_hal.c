@@ -23,7 +23,7 @@ extern const NowPlayingFaces NOW_PLAYING_FACES;
 enum {
     TRANSITION_CAPACITY = 16,
     FAKE_THEME_MEMORY_WORDS = HAL_THEME_MEMORY_BYTES / sizeof(uint32_t),
-    FILE_CAPACITY = 16,
+    FILE_CAPACITY = 32,
     DIR_CAPACITY = 48,
     WRITTEN_CAPACITY = 1100,
     PATH_CAPACITY = 260
@@ -49,6 +49,8 @@ typedef struct FakeAudio {
     uint32_t queued_token;
     int seek_count;
     uint32_t last_seek_ms;
+    uint8_t repeat;
+    uint32_t repeat_a_ms;
     uint8_t volume;
     HalAudioGain gain;
     uint8_t filter;
@@ -74,7 +76,7 @@ typedef struct FakeFile {
 } FakeFile;
 
 enum {
-    STORE_SLOTS = 4,
+    STORE_SLOTS = 8,
     STORE_CAPACITY = 512 * 1024
 };
 
@@ -604,6 +606,7 @@ bool hal_audio_play(const char *path, uint32_t start_ms, uint32_t token)
 {
     fake.audio.play_count++;
     fake.audio.next_taken = false;
+    fake.audio.repeat = 0;
     if (fake.audio.refused_plays > 0) {
         fake.audio.refused_plays--;
         fake.audio.status = (HalAudioStatus){
@@ -648,6 +651,22 @@ void hal_audio_seek(uint32_t position_ms)
     fake.audio.seek_count++;
     fake.audio.last_seek_ms = position_ms;
     fake.audio.status.position_ms = position_ms;
+}
+uint8_t hal_audio_repeat_mark(bool clear)
+{
+    if (fake.audio.status.state == HAL_AUDIO_STOPPED) {
+        fake.audio.repeat = 0;
+        return 0;
+    }
+    if (clear || fake.audio.repeat == 2) {
+        fake.audio.repeat = 0;
+    } else if (fake.audio.repeat == 0) {
+        fake.audio.repeat_a_ms = fake.audio.status.position_ms;
+        fake.audio.repeat = 1;
+    } else if (fake.audio.status.position_ms > fake.audio.repeat_a_ms) {
+        fake.audio.repeat = 2;
+    }
+    return fake.audio.repeat;
 }
 
 void hal_audio_set_volume(uint8_t level)
@@ -897,7 +916,9 @@ HalJackPins hal_audio_jack_pins(void)
 
 HalAudioStatus hal_audio_status(void)
 {
-    return fake.audio.status;
+    HalAudioStatus status = fake.audio.status;
+    status.repeat = fake.audio.repeat;
+    return status;
 }
 
 static WrittenFile *written_slot(const char *path)
@@ -1425,6 +1446,19 @@ static uint8_t *store_for(FakeFile *file)
     return NULL;
 }
 
+bool hal_file_delete(const char *path)
+{
+    for (int index = 0; index < fake.file_count; index++) {
+        if (strcmp(fake.files[index].path, path) == 0) {
+            int last = fake.file_count - 1;
+            fake.files[index] = fake.files[last];
+            fake.opens[index] = fake.opens[last];
+            fake.file_count--;
+            return true;
+        }
+    }
+    return false;
+}
 bool hal_file_write_at(const char *path, uint32_t offset, const void *bytes, uint32_t length)
 {
     FakeFile *file = fake_file(path);

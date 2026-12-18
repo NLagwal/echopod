@@ -31,6 +31,13 @@ typedef enum PlayerNextSource {
     PLAYER_NEXT_FROM_UP_NEXT,
     PLAYER_NEXT_SAME_SONG
 } PlayerNextSource;
+typedef enum PlayerMark {
+    PLAYER_MARK_NO_TRACK,
+    PLAYER_MARK_A,
+    PLAYER_MARK_B,
+    PLAYER_MARK_REFUSED,
+    PLAYER_MARK_CLEARED
+} PlayerMark;
 
 typedef struct PlayerResume {
     uint32_t (*position_for)(void *context, uint16_t track);
@@ -87,6 +94,7 @@ void player_jump(Player *player, int32_t delta_ms);
 void player_toggle_pause(Player *player);
 void player_skip(Player *player, int direction);
 void player_seek(Player *player, uint32_t position_ms);
+PlayerMark player_repeat_mark(Player *player);
 void player_change_volume(Player *player, int delta);
 void player_set_shuffle(Player *player, ShuffleMode shuffle, uint32_t seed);
 void player_set_repeat(Player *player, RepeatMode repeat);

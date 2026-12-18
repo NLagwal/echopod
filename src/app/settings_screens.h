@@ -2,8 +2,10 @@
 
 #include <stdint.h>
 
+#include "button_settings.h"
 #include "core/i18n.h"
 #include "core/power_policy.h"
+#include "engine/hidden_store.h"
 #include "engine/player.h"
 #include "engine/settings_store.h"
 #include "screens/bluetooth_screen.h"
@@ -25,10 +27,11 @@ typedef enum SettingsGroup {
 } SettingsGroup;
 
 enum {
-    SETTINGS_CHOICE_COUNT = 35,
+    SETTINGS_CHOICE_COUNT = 37,
+    SAFE_VOLUME_OPTION_COUNT = 8,
     ABOUT_ITEM_COUNT = 5,
     SETTINGS_TOP_COUNT = 5 + SETTINGS_GROUP_COUNT,
-    SETTINGS_GROUP_ROWS_MAX = 11,
+    SETTINGS_GROUP_ROWS_MAX = 12,
     SETTINGS_LIST_ROWS_MAX = SETTINGS_MUSIC_MENU_ROWS
 };
 
@@ -79,6 +82,7 @@ struct SettingsScreens {
     uint8_t shown;
     MenuItem items[SETTINGS_TOP_COUNT];
     MenuItem rows[SETTINGS_GROUP_ROWS_MAX];
+    const char *safe_volume_options[SAFE_VOLUME_OPTION_COUNT];
     union {
         ChoiceScreen choice;
         struct {
@@ -86,6 +90,11 @@ struct SettingsScreens {
             MenuItem list_items[SETTINGS_LIST_ROWS_MAX];
         };
     };
+    ButtonSettings buttons;
+    MenuScreen backup_menu;
+    MenuItem backup_items[2];
+    HiddenStore hidden;
+    const char *hidden_options[HIDDEN_CAPACITY];
 };
 
 Screen *settings_screens_init(SettingsScreens *screens, SettingsContext context,

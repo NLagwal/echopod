@@ -134,8 +134,8 @@ static bool read_set(FatVolume *volume, FatFile *directory, uint32_t index, Entr
            read_stream(volume, directory, index + 1, set);
 }
 
-bool exfat_find_entry(FatVolume *volume, FatFile *directory, const char *name, size_t length,
-                      FatFile *found)
+bool exfat_locate_entry(FatVolume *volume, FatFile *directory, const char *name, size_t length,
+                        FatFile *found, FatLocatedEntry *where)
 {
     uint32_t index = 0;
     while (index < MAXIMUM_DIRECTORY_ENTRIES) {
@@ -151,11 +151,25 @@ bool exfat_find_entry(FatVolume *volume, FatFile *directory, const char *name, s
         read_names(volume, directory, index + 1, &set);
         if (fat_name_matches(volume->long_name, set.name_length, name, length)) {
             volume->found_entry = index;
+            if (where != NULL) {
+                *where = (FatLocatedEntry){.index = index,
+                                           .count = 1u + set.secondaries,
+                                           .first_cluster = set.first_cluster,
+                                           .length = set.data_low,
+                                           .valid_length = set.valid_low,
+                                           .directory = set.directory,
+                                           .contiguous = set.contiguous};
+            }
             return file_from_set(&set, found);
         }
         index += 1u + set.secondaries;
     }
     return false;
+}
+bool exfat_find_entry(FatVolume *volume, FatFile *directory, const char *name, size_t length,
+                      FatFile *found)
+{
+    return exfat_locate_entry(volume, directory, name, length, found, NULL);
 }
 
 bool exfat_next_entry(FatVolume *volume, FatDirCursor *cursor, FatDirEntry *found)

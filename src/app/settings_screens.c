@@ -1,4 +1,6 @@
 #include "settings_screens.h"
+#include "app/app.h"
+#include "engine/settings_backup.h"
 
 #include <stdint.h>
 
@@ -15,8 +17,11 @@
 
 enum {
     BRIGHTNESS_LEVEL_COUNT = SETTINGS_BRIGHTNESS_MAX - SETTINGS_BRIGHTNESS_MIN + 1,
-    MILLISECONDS_PER_MINUTE = 60000
+    MILLISECONDS_PER_MINUTE = 60000,
+    SAFE_VOLUME_STEP = 5
 };
+ECHO_RESIDENT static const char *const SAFE_VOLUME_LEVELS[SAFE_VOLUME_OPTION_COUNT] = {
+    "", "10", "15", "20", "25", "30", "35", "40"};
 
 ECHO_RESIDENT static const StringId SHUFFLE_OPTIONS[SHUFFLE_MODE_COUNT] = {
     STR_OFF, STR_SETTINGS_SONGS, STR_MENU_ALBUMS};
@@ -356,6 +361,46 @@ static void choose_slot(void *context, int index)
 
 #define OPTION_CHOICE(title, options, option)                                                      \
     {title, options, NULL, (int)(sizeof options / sizeof options[0]), NULL, NULL, NULL, option + 1}
+static const StringId TEXT_SIZE_OPTIONS[TEXT_SIZE_COUNT] = {STR_SETTINGS_SMALL, STR_SETTINGS_MEDIUM,
+                                                            STR_SETTINGS_LARGE};
+static int current_text_size(const void *context)
+{
+    return (int)settings_of(context)->text_size;
+}
+static void choose_text_size(void *context, int index)
+{
+    editable_settings(context)->text_size = (TextSize)index;
+    save(context);
+}
+static int current_safe_volume(const void *context)
+{
+    const Settings *settings = settings_of(context);
+    int option =
+        ((int)settings->safe_start_volume_level + SAFE_VOLUME_STEP / 2) / SAFE_VOLUME_STEP - 1;
+    option = option < 1 ? 1 : option;
+    option = option < SAFE_VOLUME_OPTION_COUNT ? option : SAFE_VOLUME_OPTION_COUNT - 1;
+    return settings->safe_start_volume ? option : 0;
+}
+static void choose_safe_volume(void *context, int index)
+{
+    SettingsContext *settings = context;
+    Settings *next = editable_settings(context);
+    next->safe_start_volume = index != 0;
+    if (index != 0) {
+        next->safe_start_volume_level = (uint8_t)((index + 1) * SAFE_VOLUME_STEP);
+    }
+    save(settings);
+}
+static const char *describe_safe_volume(int current)
+{
+    static char text[8];
+    if (current == 0) {
+        return i18n_text(STR_OFF);
+    }
+    StringBuilder builder = string_builder_make(text, sizeof text);
+    string_builder_append_unsigned(&builder, (uint32_t)(current + 1) * SAFE_VOLUME_STEP);
+    return text;
+}
 
 ECHO_RESIDENT static const SettingChoice CHOICES[SETTINGS_CHOICE_COUNT] = {
     {STR_SETTINGS_SHUFFLE, SHUFFLE_OPTIONS, NULL, SHUFFLE_MODE_COUNT, current_shuffle,
@@ -407,6 +452,10 @@ ECHO_RESIDENT static const SettingChoice CHOICES[SETTINGS_CHOICE_COUNT] = {
     OPTION_CHOICE(STR_SETTINGS_POWER_ON, POWER_ON_OPTIONS, OPTION_POWER_ON),
     OPTION_CHOICE(STR_SETTINGS_REPLAY_GAIN, REPLAY_GAIN_OPTIONS, OPTION_REPLAY_GAIN),
     OPTION_CHOICE(STR_SETTINGS_PLAY_MODE_ICONS, SWITCH_OPTIONS, OPTION_PLAY_MODE_ICONS),
+    {STR_SETTINGS_SAFE_START_VOLUME, NULL, NULL, SAFE_VOLUME_OPTION_COUNT, current_safe_volume,
+     choose_safe_volume, describe_safe_volume, 0},
+    {STR_SETTINGS_TEXT_SIZE, TEXT_SIZE_OPTIONS, NULL, TEXT_SIZE_COUNT, current_text_size,
+     choose_text_size, NULL, 0},
 };
 
 static int current_theme(const void *context)
@@ -480,11 +529,32 @@ static ScreenAction open_theme_choice(SettingsEntry *entry)
     return screen_action_push(choice_screen_init(&screens->choice, config));
 }
 
+static ScreenAction open_safe_volume_choice(SettingsEntry *entry)
+{
+    SettingsScreens *screens = entry->owner;
+    screens->safe_volume_options[0] = i18n_text(STR_OFF);
+    for (int index = 1; index < SAFE_VOLUME_OPTION_COUNT; index++) {
+        screens->safe_volume_options[index] = SAFE_VOLUME_LEVELS[index];
+    }
+    ChoiceConfig config = {
+        .title = i18n_text(entry->choice->title),
+        .options = screens->safe_volume_options,
+        .option_count = SAFE_VOLUME_OPTION_COUNT,
+        .current = current_safe_volume,
+        .choose = choose_safe_volume,
+        .context = &screens->context,
+        .theme = screens->theme,
+    };
+    return screen_action_push(choice_screen_init(&screens->choice, config));
+}
 static ScreenAction open_choice(void *context)
 {
     SettingsEntry *entry = context;
     SettingsScreens *screens = entry->owner;
     const SettingChoice *choice = entry->choice;
+    if (entry->choice->title == STR_SETTINGS_SAFE_START_VOLUME && entry->choice->slot == 0) {
+        return open_safe_volume_choice(entry);
+    }
     if (choice->slot - 1 == OPTION_THEME) {
         return open_theme_choice(entry);
     }
@@ -709,12 +779,17 @@ enum {
     CHOICE_POWER_ON,
     CHOICE_REPLAY_GAIN,
     CHOICE_PLAY_MODE_ICONS,
+    CHOICE_SAFE_VOLUME,
+    CHOICE_TEXT_SIZE,
     ROW_BLUETOOTH = SETTINGS_CHOICE_COUNT,
     ROW_EQUALIZER,
     ROW_DATE_TIME,
     ROW_FOLDERS,
     ROW_RESCAN,
     ROW_ABOUT,
+    ROW_SETTINGS_BACKUP,
+    ROW_BUTTON_SETUP,
+    ROW_HIDDEN_SONGS,
     ROW_HOME_MENU,
     ROW_MUSIC_MENU,
     ROW_GROUP
@@ -732,6 +807,91 @@ typedef struct SettingsGroupRows {
     uint8_t count;
 } SettingsGroupRows;
 
+static void button_settings_changed(void *context, Settings *settings)
+{
+    (void)settings;
+    save(context);
+}
+static ScreenAction open_button_settings(void *context)
+{
+    SettingsScreens *screens = context;
+    ButtonSettingsConfig config = {.settings = &screens->context.store->settings,
+                                   .theme = screens->theme,
+                                   .changed = button_settings_changed,
+                                   .context = &screens->context};
+    return screen_action_push(button_settings_init(&screens->buttons, config));
+}
+static ScreenAction backup_settings(void *context)
+{
+    SettingsScreens *screens = context;
+    bool ok = settings_backup_save();
+    toast_show(screens->context.toast, i18n_text(ok ? STR_BACKED_UP : STR_BACKUP_FAILED),
+               hal_clock_milliseconds());
+    return screen_action_none();
+}
+static ScreenAction restore_settings(void *context)
+{
+    SettingsScreens *screens = context;
+    bool ok = settings_backup_restore();
+    toast_show(screens->context.toast, i18n_text(ok ? STR_SETTINGS_RESTORED : STR_RESTORE_FAILED),
+               hal_clock_milliseconds());
+    if (ok) {
+        app_reload_settings_files();
+    }
+    return screen_action_none();
+}
+static ScreenAction open_settings_backup(void *context)
+{
+    SettingsScreens *screens = context;
+    screens->backup_items[0] =
+        (MenuItem){.label = i18n_text(STR_BACK_UP), .select = backup_settings, .context = screens};
+    screens->backup_items[1] =
+        (MenuItem){.label = i18n_text(STR_RESTORE), .select = restore_settings, .context = screens};
+    MenuConfig config = {.title = i18n_text(STR_SETTINGS_BACKUP),
+                         .items = screens->backup_items,
+                         .item_count = 2,
+                         .theme = screens->theme};
+    return screen_action_push(menu_screen_init(&screens->backup_menu, config));
+}
+static int hidden_current(const void *context)
+{
+    (void)context;
+    return 0;
+}
+static void hidden_choose(void *context, int index)
+{
+    SettingsScreens *screens = context;
+    if (index < 0 || index >= screens->hidden.count) {
+        return;
+    }
+    hidden_store_remove(&screens->hidden, index);
+    bool saved = hidden_store_save(&screens->hidden);
+    toast_show(screens->context.toast, i18n_text(saved ? STR_SONG_SHOWN : STR_SONG_ACTION_FAILED),
+               hal_clock_milliseconds());
+    if (saved && screens->context.rescan_requested != NULL) {
+        *screens->context.rescan_requested = true;
+    }
+}
+static ScreenAction open_hidden_songs(void *context)
+{
+    SettingsScreens *screens = context;
+    hidden_store_load(&screens->hidden);
+    if (screens->hidden.count == 0) {
+        toast_show(screens->context.toast, i18n_text(STR_HIDDEN_NONE), hal_clock_milliseconds());
+        return screen_action_none();
+    }
+    for (int index = 0; index < screens->hidden.count; index++) {
+        screens->hidden_options[index] = screens->hidden.records[index].label;
+    }
+    ChoiceConfig config = {.title = i18n_text(STR_HIDDEN_SONGS),
+                           .options = screens->hidden_options,
+                           .option_count = screens->hidden.count,
+                           .current = hidden_current,
+                           .choose = hidden_choose,
+                           .context = screens,
+                           .theme = screens->theme};
+    return screen_action_push(choice_screen_init(&screens->choice, config));
+}
 ECHO_RESIDENT static const SettingsLink LINKS[ROW_HOME_MENU - ROW_BLUETOOTH] = {
     {STR_BT_TITLE, bluetooth_screen_open, bluetooth_screen_summary},
     {STR_SETTINGS_EQUALIZER, equalizer_screen_open, equalizer_screen_summary},
@@ -739,35 +899,75 @@ ECHO_RESIDENT static const SettingsLink LINKS[ROW_HOME_MENU - ROW_BLUETOOTH] = {
     {STR_SETTINGS_MUSIC_FOLDERS, folders_screen_open, folders_screen_summary},
     {STR_SETTINGS_RESCAN, request_rescan, NULL},
     {STR_SETTINGS_ABOUT, open_about, NULL},
+    {STR_SETTINGS_BACKUP, open_settings_backup, NULL},
+    {STR_BUTTONS_CONFIGURE, open_button_settings, NULL},
+    {STR_HIDDEN_SONGS, open_hidden_songs, NULL},
 };
 
-ECHO_RESIDENT static const uint8_t ROWS[] = {
-    CHOICE_SHUFFLE,     CHOICE_REPEAT,      ROW_BLUETOOTH,
-    ROW_EQUALIZER,      CHOICE_SLEEP,       ROW_GROUP,
-    ROW_GROUP + 1,      ROW_GROUP + 2,      ROW_GROUP + 3,
-    ROW_GROUP + 4,      CHOICE_GAIN,        CHOICE_OUTPUT,
-    CHOICE_FILTER,      CHOICE_BALANCE,     CHOICE_BLUETOOTH_LEVEL,
-    CHOICE_REPLAY_GAIN, CHOICE_THEME,       CHOICE_ACCENT,
-    CHOICE_HIGHLIGHT,   CHOICE_BRIGHTNESS,  CHOICE_TIMEOUT,
-    CHOICE_ORIENTATION, CHOICE_ANIMATIONS,  CHOICE_BATTERY,
-    CHOICE_STATUS_BAR,  CHOICE_CLOCK,       CHOICE_PLAY_MODE_ICONS,
-    ROW_FOLDERS,        ROW_RESCAN,         ROW_MUSIC_MENU, ROW_HOME_MENU, CHOICE_START,
-    CHOICE_COVERS,      CHOICE_COVER_ORDER, CHOICE_ARTIST_VIEW,
-    CHOICE_FOLDER_VIEW, CHOICE_LYRICS,      CHOICE_HISTORY,
-    CHOICE_ROCKER,      CHOICE_SWAP,        CHOICE_MENU_KEY,
-    CHOICE_POWER_ON,    CHOICE_LANGUAGE,    ROW_DATE_TIME,
-    CHOICE_AUTO_OFF,    CHOICE_USB_MODE,    CHOICE_USB_PROMPT, ROW_ABOUT};
+ECHO_RESIDENT static const uint8_t ROWS[] = {CHOICE_SHUFFLE,
+                                             CHOICE_REPEAT,
+                                             ROW_BLUETOOTH,
+                                             ROW_EQUALIZER,
+                                             CHOICE_SLEEP,
+                                             ROW_GROUP,
+                                             ROW_GROUP + 1,
+                                             ROW_GROUP + 2,
+                                             ROW_GROUP + 3,
+                                             ROW_GROUP + 4,
+                                             CHOICE_GAIN,
+                                             CHOICE_OUTPUT,
+                                             CHOICE_FILTER,
+                                             CHOICE_BALANCE,
+                                             CHOICE_BLUETOOTH_LEVEL,
+                                             CHOICE_REPLAY_GAIN,
+                                             CHOICE_SAFE_VOLUME,
+                                             CHOICE_THEME,
+                                             CHOICE_ACCENT,
+                                             CHOICE_HIGHLIGHT,
+                                             CHOICE_BRIGHTNESS,
+                                             CHOICE_TIMEOUT,
+                                             CHOICE_ORIENTATION,
+                                             CHOICE_ANIMATIONS,
+                                             CHOICE_BATTERY,
+                                             CHOICE_STATUS_BAR,
+                                             CHOICE_CLOCK,
+                                             CHOICE_PLAY_MODE_ICONS,
+                                             CHOICE_TEXT_SIZE,
+                                             ROW_FOLDERS,
+                                             ROW_RESCAN,
+                                             ROW_MUSIC_MENU,
+                                             ROW_HOME_MENU,
+                                             CHOICE_START,
+                                             CHOICE_COVERS,
+                                             CHOICE_COVER_ORDER,
+                                             CHOICE_ARTIST_VIEW,
+                                             CHOICE_FOLDER_VIEW,
+                                             CHOICE_LYRICS,
+                                             CHOICE_HISTORY,
+                                             ROW_HIDDEN_SONGS,
+                                             CHOICE_ROCKER,
+                                             CHOICE_SWAP,
+                                             CHOICE_MENU_KEY,
+                                             CHOICE_POWER_ON,
+                                             ROW_BUTTON_SETUP,
+                                             CHOICE_LANGUAGE,
+                                             ROW_DATE_TIME,
+                                             CHOICE_AUTO_OFF,
+                                             CHOICE_USB_MODE,
+                                             CHOICE_USB_PROMPT,
+                                             ROW_ABOUT,
+                                             ROW_SETTINGS_BACKUP};
 
 enum {
-    SOUND_ROWS = 6,
+    SOUND_ROWS = 7,
     DISPLAY_FIRST = SETTINGS_TOP_COUNT + SOUND_ROWS,
-    DISPLAY_ROWS = 11,
+    DISPLAY_ROWS = 12,
     LIBRARY_FIRST = DISPLAY_FIRST + DISPLAY_ROWS,
-    LIBRARY_ROWS = 11,
+    LIBRARY_ROWS = 12,
     BUTTONS_FIRST = LIBRARY_FIRST + LIBRARY_ROWS,
-    BUTTONS_ROWS = 4,
+    BUTTONS_ROWS = 5,
     SYSTEM_FIRST = BUTTONS_FIRST + BUTTONS_ROWS,
-    SYSTEM_ROWS = 6
+    SYSTEM_ROWS = 7
 };
 
 ECHO_RESIDENT static const SettingsGroupRows GROUPS[SETTINGS_GROUP_COUNT] = {
@@ -822,8 +1022,15 @@ static MenuItem row_item(SettingsScreens *screens, int row)
                           .opens = true};
     }
     SettingsContext *settings = &screens->context;
-    void *contexts[] = {settings->bluetooth, settings->equalizer, settings->date_time,
-                        settings->folders, settings, screens};
+    void *contexts[] = {settings->bluetooth,
+                        settings->equalizer,
+                        settings->date_time,
+                        settings->folders,
+                        settings,
+                        screens,
+                        screens,
+                        screens,
+                        screens};
     const SettingsLink *link = &LINKS[row - ROW_BLUETOOTH];
     return (MenuItem){.label = i18n_text(link->label),
                       .select = link->select,

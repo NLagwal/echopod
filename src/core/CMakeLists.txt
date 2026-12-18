@@ -5,6 +5,7 @@ set(ECHO_CORE_SOURCES
     frame_stats.c
     hash.c
     i18n.c
+    key_lock.c
     key_tracker.c
     low_battery.c
     permutation.c

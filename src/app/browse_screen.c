@@ -2,11 +2,14 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <string.h>
 
 #include "core/i18n.h"
 #include "core/string_builder.h"
+#include "engine/hidden_store.h"
 #include "hal/audio.h"
 #include "hal/clock.h"
+#include "hal/storage.h"
 #include "library/sort_key.h"
 #include "settings/settings.h"
 #include "ui/backdrop.h"
@@ -576,6 +579,116 @@ static ScreenAction queue_song(BrowsePool *pool, bool next)
     return screen_action_pop();
 }
 
+static bool song_relative_path(BrowsePool *pool, uint16_t track, char *relative, size_t capacity,
+                               char *label, size_t label_capacity)
+{
+    LibraryTrack record;
+    const Library *library = pool->config.library;
+    if (!library_read_track(library, track, &record) ||
+        !library_read_string(library, record.path, relative, capacity)) {
+        return false;
+    }
+    size_t start = 0;
+    for (size_t index = 0; relative[index] != '\0'; index++) {
+        start = relative[index] == '/' ? index + 1 : start;
+    }
+    size_t length = 0;
+    while (relative[start + length] != '\0' && length + 1 < label_capacity) {
+        label[length] = relative[start + length];
+        length++;
+    }
+    label[length] = '\0';
+    return length > 0;
+}
+static void note_rescan(BrowsePool *pool)
+{
+    if (pool->config.rescan_requested != NULL) {
+        *pool->config.rescan_requested = true;
+    }
+}
+static bool delete_path_allowed(const char *path)
+{
+    if (path == NULL || path[0] == '\0' || path[0] == '/') {
+        return false;
+    }
+    bool start = true;
+    for (const char *at = path; *at != '\0'; at++) {
+        if (*at == '\\' || *at == ':' || (start && (*at == '.' || *at == '/'))) {
+            return false;
+        }
+        start = *at == '/';
+    }
+    return !start;
+}
+static ScreenAction hide_song(void *context)
+{
+    BrowsePool *pool = context;
+    SongActions *actions = &pool->song_actions;
+    char relative[PLAYER_PATH_CAPACITY];
+    char label[HIDDEN_LABEL_BYTES];
+    StringId text = STR_SONG_ACTION_FAILED;
+    if (song_relative_path(pool, actions->track, relative, sizeof relative, label, sizeof label)) {
+        HiddenStore store;
+        hidden_store_load(&store);
+        int added = hidden_store_add(&store, relative, label);
+        if (added < 0) {
+            text = STR_HIDDEN_FULL;
+        } else if (hidden_store_save(&store)) {
+            text = STR_SONG_HIDDEN;
+            note_rescan(pool);
+        }
+    }
+    if (pool->config.toast != NULL) {
+        toast_show(pool->config.toast, i18n_text(text), actions->now_ms);
+    }
+    return screen_action_pop();
+}
+static const StringId DELETE_OPTIONS[2] = {STR_CANCEL, STR_MENU_DELETE};
+static int delete_current(const void *context)
+{
+    (void)context;
+    return 0;
+}
+static void delete_choose(void *context, int index)
+{
+    BrowsePool *pool = context;
+    if (index != 1) {
+        return;
+    }
+    SongActions *actions = &pool->song_actions;
+    char relative[PLAYER_PATH_CAPACITY];
+    char label[HIDDEN_LABEL_BYTES];
+    char rooted[PLAYER_PATH_CAPACITY + 1];
+    bool ok =
+        song_relative_path(pool, actions->track, relative, sizeof relative, label, sizeof label) &&
+        delete_path_allowed(relative);
+    if (ok) {
+        rooted[0] = '/';
+        strcpy(rooted + 1, relative);
+        ok = hal_file_delete(rooted);
+    }
+    if (ok) {
+        note_rescan(pool);
+    }
+    if (pool->config.toast != NULL) {
+        toast_show(pool->config.toast, i18n_text(ok ? STR_FILE_DELETED : STR_SONG_ACTION_FAILED),
+                   hal_clock_milliseconds());
+    }
+}
+static ScreenAction delete_song(void *context)
+{
+    BrowsePool *pool = context;
+    SongActions *actions = &pool->song_actions;
+    ChoiceConfig config = {.title = i18n_text(STR_DELETE_QUESTION),
+                           .options = NULL,
+                           .option_ids = DELETE_OPTIONS,
+                           .option_count = 2,
+                           .current = delete_current,
+                           .choose = delete_choose,
+                           .context = pool,
+                           .theme = pool->config.theme};
+    return screen_action_push(choice_screen_init(&actions->choice, config));
+}
 static ScreenAction play_song_next(void *context)
 {
     return queue_song(context, true);
@@ -599,6 +712,10 @@ static ScreenAction open_song_actions(BrowseScreen *browse, int index, uint16_t 
     actions->items[1] = (MenuItem){.label = i18n_text(STR_MENU_ADD_TO_UP_NEXT),
                                    .select = add_song_to_up_next,
                                    .context = pool};
+    actions->items[2] =
+        (MenuItem){.label = i18n_text(STR_MENU_HIDE), .select = hide_song, .context = pool};
+    actions->items[3] =
+        (MenuItem){.label = i18n_text(STR_MENU_DELETE), .select = delete_song, .context = pool};
     MenuConfig config = {.title = actions->title,
                          .items = actions->items,
                          .item_count = SONG_ACTION_COUNT,

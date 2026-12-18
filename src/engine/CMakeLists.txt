@@ -7,12 +7,14 @@ add_library(echo_engine STATIC
     equalizer_store.c
     favorites_store.c
     folders_store.c
+    hidden_store.c
     library_rescan.c
     library_store.c
     listen_history.c
     music_check.c
     player.c
     $<$<NOT:$<BOOL:${CMAKE_CROSSCOMPILING}>>:scrobbler_log.c>
+    settings_backup.c
     settings_store.c
     spoken_store.c
     update_record.c

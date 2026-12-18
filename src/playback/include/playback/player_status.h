@@ -26,4 +26,5 @@ typedef struct PlayerStatus {
     bool spoken;
     uint16_t chapters;
     uint16_t chapter;
+    uint8_t ab_repeat;
 } PlayerStatus;

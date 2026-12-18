@@ -200,6 +200,14 @@ bool hal_file_write_at(const char *path, uint32_t offset, const void *bytes, uin
         fseek(handle, (long)offset, SEEK_SET) == 0 && fwrite(bytes, 1, length, handle) == length;
     return fclose(handle) == 0 && written;
 }
+bool hal_file_delete(const char *path)
+{
+    char resolved[PATH_CAPACITY];
+    if (!is_system_path(path) || !sim_storage_host_path(path, resolved, sizeof resolved)) {
+        return false;
+    }
+    return remove(resolved) == 0;
+}
 
 HalReserveResult hal_file_reserve(const char *path, uint32_t size)
 {

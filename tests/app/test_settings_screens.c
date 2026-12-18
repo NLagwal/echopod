@@ -20,8 +20,8 @@ static const char *const TOP[SETTINGS_TOP_COUNT] = {
     "Shuffle", "Repeat",  "Bluetooth", "Equalizer", "Sleep timer",
     "Sound",   "Display", "Library",   "Buttons",   "System"};
 
-static const char *const SOUND[] = {"Gain",    "Output",          "Filter",
-                                    "Balance", "Bluetooth level", "ReplayGain"};
+static const char *const SOUND[] = {
+    "Gain", "Output", "Filter", "Balance", "Bluetooth level", "ReplayGain", "Safe start volume"};
 static const char *const DISPLAY[] = {"Theme",
                                       "Accent color",
                                       "Highlight",
@@ -32,15 +32,17 @@ static const char *const DISPLAY[] = {"Theme",
                                       "Battery percent",
                                       "Portrait status bar",
                                       "Clock",
-                                      "Shuffle and repeat icons"};
+                                      "Shuffle and repeat icons",
+                                      "Text size"};
 static const char *const LIBRARY[] = {"Music folders",    "Rescan library", "Music menu",
                                       "Main menu",        "Start screen",   "Cover Flow",
                                       "Cover Flow order", "Artist albums",  "Folders & playlists",
-                                      "Lyrics",           "Listen history"};
+                                      "Lyrics",           "Listen history", "Hidden songs"};
 static const char *const BUTTONS[] = {"Volume buttons", "Swap volume buttons", "Menu button",
-                                      "Power on"};
-static const char *const SYSTEM[] = {"Language", "Date & time",        "Auto off",
-                                     "USB mode", "Ask when connected", "About"};
+                                      "Power on", "Configure"};
+static const char *const SYSTEM[] = {"Language",       "Date & time",        "Auto off",
+                                     "USB mode",       "Ask when connected", "About",
+                                     "Settings backup"};
 
 typedef struct GroupRows {
     const char *title;
@@ -357,13 +359,13 @@ static void hidden_rows_leave_the_other_display_rows_in_place(void)
 {
     SettingsStore store;
     start_with_theme(&store, THEME_DARK);
-    CHECK_EQUAL(11, shown_display_rows());
+    CHECK_EQUAL(12, shown_display_rows());
     start_with_theme(&store, THEME_NEON);
-    CHECK_EQUAL(9, shown_display_rows());
+    CHECK_EQUAL(10, shown_display_rows());
     CHECK(shown_display_row_is(0, "Theme"));
     CHECK(shown_display_row_is(1, "Brightness"));
     start_with_theme(&store, THEME_FJORD);
-    CHECK_EQUAL(10, shown_display_rows());
+    CHECK_EQUAL(11, shown_display_rows());
     CHECK(shown_display_row_is(1, "Highlight"));
     CHECK(shown_display_row_is(2, "Brightness"));
 }

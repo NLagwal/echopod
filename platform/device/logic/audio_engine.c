@@ -136,6 +136,7 @@ __attribute__((cold, noinline)) static void push_segment(AudioEngine *engine, co
     segment->token = token;
     segment->start = start;
     segment->base_ms = base_ms;
+    segment->base_sample = engine->skip_frames;
     segment->rate = engine->decode_rate;
     segment->track = engine->decode_track;
     copy_path(segment->path, path);
@@ -177,6 +178,11 @@ static bool start_track(AudioEngine *engine, const char *path, uint32_t start_ms
 
 bool audio_engine_play(AudioEngine *engine, const char *path, uint32_t start_ms, uint32_t token)
 {
+    engine->loop_state = 0;
+    engine->loop_a = 0;
+    engine->loop_b = 0;
+    engine->loop_token = 0;
+    engine->decode_limit = 0;
     return start_track(engine, path, start_ms, token);
 }
 
@@ -199,6 +205,82 @@ bool audio_engine_queue_next(AudioEngine *engine, const char *path, uint32_t tok
     return true;
 }
 
+static bool start_track_at_sample(AudioEngine *engine, const char *path, uint32_t sample,
+                                  uint32_t token, AudioEngineState state, uint32_t rate)
+{
+    close_file(engine);
+    reset_positions(engine);
+    engine->held[0] = 0;
+    engine->held[1] = 0;
+    engine->stats = (AudioEngineStats){0};
+    engine->failed = false;
+    uint32_t base_ms =
+        rate == 0 ? 0 : (uint32_t)((uint64_t)sample * MILLISECONDS_PER_SECOND / rate);
+    if (!open_track(engine, path, base_ms)) {
+        engine->state = AUDIO_ENGINE_STOPPED;
+        engine->failed = true;
+        engine->segments[0] = (AudioSegment){.token = token, .rate = 0};
+        engine->segment_count = 1;
+        return false;
+    }
+    engine->skip_frames = sample;
+    use_output_rate(engine);
+    push_segment(engine, path, token, 0, base_ms);
+    engine->state = state;
+    return true;
+}
+bool audio_engine_restart_at(AudioEngine *engine, uint32_t sample)
+{
+    if (engine->segment_count == 0) {
+        return false;
+    }
+    AudioSegment playing = engine->segments[0];
+    bool looping = engine->loop_state == 2 && playing.token == engine->loop_token;
+    bool started = start_track_at_sample(engine, playing.path, sample, playing.token, engine->state,
+                                         playing.track.stream.sample_rate);
+    if (started) {
+        engine->decode_limit = looping ? engine->loop_b : 0;
+        engine->has_next = false;
+    }
+    return started;
+}
+uint8_t audio_engine_repeat_mark(AudioEngine *engine, bool clear)
+{
+    if (engine->segment_count == 0 || engine->state == AUDIO_ENGINE_STOPPED) {
+        engine->loop_state = 0;
+        engine->decode_limit = 0;
+        return 0;
+    }
+    if (engine->loop_state != 0 && engine->segments[0].token != engine->loop_token) {
+        engine->loop_state = 0;
+        engine->decode_limit = 0;
+    }
+    uint32_t sample = audio_engine_status(engine).position_samples;
+    if (clear) {
+        engine->loop_state = 0;
+        engine->decode_limit = 0;
+        return 0;
+    }
+    if (engine->loop_state == 0) {
+        engine->loop_a = sample;
+        engine->loop_token = engine->segments[0].token;
+        engine->loop_state = 1;
+        return 1;
+    }
+    if (engine->loop_state == 1) {
+        if (sample <= engine->loop_a) {
+            return 1;
+        }
+        engine->loop_b = sample;
+        engine->loop_state = 2;
+        engine->decode_limit = engine->loop_b;
+        engine->has_next = false;
+        return 2;
+    }
+    engine->loop_state = 0;
+    engine->decode_limit = 0;
+    return 0;
+}
 bool audio_engine_seek(AudioEngine *engine, uint32_t position_ms)
 {
     if (engine->segment_count == 0) {
@@ -206,6 +288,25 @@ bool audio_engine_seek(AudioEngine *engine, uint32_t position_ms)
     }
     AudioSegment playing = engine->segments[0];
     AudioEngineState state = engine->state;
+    if (engine->loop_state != 0 && playing.token != engine->loop_token) {
+        engine->loop_state = 0;
+        engine->decode_limit = 0;
+    }
+    if (engine->loop_state == 2) {
+        uint32_t rate = playing.track.stream.sample_rate;
+        uint32_t sample =
+            rate == 0 ? 0 : (uint32_t)((uint64_t)position_ms * rate / MILLISECONDS_PER_SECOND);
+        if (sample < engine->loop_a || sample >= engine->loop_b) {
+            sample = engine->loop_a;
+        }
+        bool started =
+            start_track_at_sample(engine, playing.path, sample, playing.token, state, rate);
+        if (started) {
+            engine->decode_limit = engine->loop_b;
+            engine->has_next = false;
+        }
+        return started;
+    }
     if (engine->segment_count > 1) {
         set_next(engine, engine->segments[1].path, engine->segments[1].token);
     } else if (engine->rate_pending) {
@@ -258,6 +359,8 @@ void audio_engine_stop(AudioEngine *engine)
 {
     close_file(engine);
     engine->state = AUDIO_ENGINE_STOPPED;
+    engine->loop_state = 0;
+    engine->decode_limit = 0;
     engine->ended = true;
     engine->end_at = engine->produced;
 }
@@ -416,6 +519,22 @@ static void copy_pending(AudioEngine *engine)
 static void finish_decoding(AudioEngine *engine)
 {
     close_file(engine);
+    if (engine->loop_state == 2 && engine->segment_count > 0 &&
+        engine->segments[0].token == engine->loop_token) {
+        AudioSegment playing = engine->segments[0];
+        uint32_t rate = playing.track.stream.sample_rate;
+        uint32_t ms =
+            rate == 0 ? 0 : (uint32_t)((uint64_t)engine->loop_a * MILLISECONDS_PER_SECOND / rate);
+        if (!open_track(engine, playing.path, ms)) {
+            engine->ended = true;
+            engine->end_at = engine->produced;
+            engine->failed = true;
+            return;
+        }
+        engine->skip_frames = engine->loop_a;
+        engine->decode_limit = engine->loop_b;
+        return;
+    }
     if (!engine->has_next) {
         engine->ended = true;
         engine->end_at = engine->produced;
@@ -463,11 +582,28 @@ static void decode_one(AudioEngine *engine)
         skip = engine->skip_frames - frame.first_sample;
         skip = skip < frame.samples ? skip : frame.samples;
     }
+    uint32_t pending = frame.samples - skip;
+    if (engine->loop_state == 2 && engine->decode_limit != 0) {
+        uint32_t source_start = frame.first_sample + skip;
+        if (source_start >= engine->decode_limit) {
+            engine->frame = frame;
+            engine->holding_frame = true;
+            engine->skip_frames = 0;
+            engine->pending_offset = skip;
+            engine->pending_frames = 0;
+            finish_decoding(engine);
+            return;
+        }
+        uint32_t remaining = engine->decode_limit - source_start;
+        if (pending > remaining) {
+            pending = remaining;
+        }
+    }
     engine->frame = frame;
     engine->holding_frame = true;
     engine->skip_frames = 0;
     engine->pending_offset = skip;
-    engine->pending_frames = frame.samples - skip;
+    engine->pending_frames = pending;
     engine->stats.frames++;
 }
 
@@ -489,6 +625,7 @@ static void count_a_whole_second(AudioEngine *engine)
         (int32_t)(engine->consumed - playing->start) >= (int32_t)playing->rate) {
         playing->start += playing->rate;
         playing->base_ms += MILLISECONDS_PER_SECOND;
+        playing->base_sample += playing->track.stream.sample_rate;
     }
 }
 
@@ -519,6 +656,11 @@ void audio_engine_observe(AudioEngine *engine, uint32_t consumed)
         engine->produced = engine->consumed;
     }
     drop_finished_segments(engine);
+    if (engine->segment_count > 0 && engine->loop_state != 0 &&
+        engine->segments[0].token != engine->loop_token) {
+        engine->loop_state = 0;
+        engine->decode_limit = 0;
+    }
     count_a_whole_second(engine);
     if (engine->ended && (int32_t)(engine->consumed - engine->end_at) >= 0) {
         engine->state = AUDIO_ENGINE_STOPPED;
@@ -601,12 +743,26 @@ AudioEngineStatus audio_engine_status(const AudioEngine *engine)
     uint32_t played =
         (int32_t)(engine->consumed - segment->start) > 0 ? engine->consumed - segment->start : 0;
     uint32_t rate = segment->rate;
-    uint32_t position = rate == 0 ? segment->base_ms
-                                  : segment->base_ms + played / rate * MILLISECONDS_PER_SECOND +
-                                        played % rate * MILLISECONDS_PER_SECOND / rate;
+    uint32_t source_rate = segment->track.stream.sample_rate;
+    uint32_t repeat = source_rate == 0 ? 1 : rate / source_rate;
+    if (repeat == 0) {
+        repeat = 1;
+    }
+    uint32_t sample = segment->base_sample + played / repeat;
+    bool looping = engine->loop_state == 2 && segment->token == engine->loop_token &&
+                   engine->loop_b > engine->loop_a;
+    if (looping && sample >= engine->loop_a) {
+        sample = engine->loop_a + (sample - engine->loop_a) % (engine->loop_b - engine->loop_a);
+    }
+    uint32_t position = looping && source_rate != 0
+                            ? (uint32_t)((uint64_t)sample * MILLISECONDS_PER_SECOND / source_rate)
+                        : rate == 0 ? segment->base_ms
+                                    : segment->base_ms + played / rate * MILLISECONDS_PER_SECOND +
+                                          played % rate * MILLISECONDS_PER_SECOND / rate;
     return (AudioEngineStatus){.state = engine->state,
                                .token = segment->token,
                                .position_ms = position,
+                               .position_samples = sample,
                                .failed = engine->failed,
                                .track = segment->track};
 }

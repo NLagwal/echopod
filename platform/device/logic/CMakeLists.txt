@@ -94,6 +94,7 @@ set(ECHO_DEVICE_LOGIC_SOURCES
     exfat_create.c
     fat.c
     fat_create.c
+    fat_delete.c
     fat_layout.c
     fat_names.c
     fat_reserve.c
@@ -139,6 +140,7 @@ if(CMAKE_CROSSCOMPILING)
         exfat.c
         exfat_create.c
         fat_create.c
+        fat_delete.c
         fat_layout.c
         fat_names.c
         flac_source.c

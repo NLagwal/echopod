@@ -143,7 +143,7 @@ static bool entry_matches(FatVolume *volume, const LongName *long_name, const ui
 }
 
 static bool find_fat_entry(FatVolume *volume, FatFile *directory, const char *name, size_t length,
-                           FatFile *found)
+                           FatFile *found, FatLocatedEntry *where)
 {
     LongName long_name = {.valid = false};
     for (uint32_t index = 0; index < MAXIMUM_DIRECTORY_ENTRIES; index++) {
@@ -159,6 +159,16 @@ static bool find_fat_entry(FatVolume *volume, FatFile *directory, const char *na
                    entry_matches(volume, &long_name, entry, name, length)) {
             *found = entry_file(volume, entry);
             volume->found_entry = index;
+            if (where != NULL) {
+                uint32_t first =
+                    long_name_applies(&long_name, entry) ? index - long_name.entries : index;
+                *where = (FatLocatedEntry){.index = first,
+                                           .count = index - first + 1,
+                                           .first_cluster = found->first_cluster,
+                                           .length = found->size,
+                                           .valid_length = found->size,
+                                           .directory = found->directory};
+            }
             return true;
         } else {
             long_name.valid = false;
@@ -173,7 +183,15 @@ bool fat_find_entry(FatVolume *volume, FatFile *directory, const char *name, siz
     if (volume->type == FAT_TYPE_EXFAT) {
         return exfat_find_entry(volume, directory, name, length, found);
     }
-    return find_fat_entry(volume, directory, name, length, found);
+    return find_fat_entry(volume, directory, name, length, found, NULL);
+}
+bool fat_locate_entry(FatVolume *volume, FatFile *directory, const char *name, size_t length,
+                      FatFile *found, FatLocatedEntry *where)
+{
+    if (volume->type == FAT_TYPE_EXFAT) {
+        return exfat_locate_entry(volume, directory, name, length, found, where);
+    }
+    return find_fat_entry(volume, directory, name, length, found, where);
 }
 
 static size_t component_length(const char *path)

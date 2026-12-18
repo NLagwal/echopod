@@ -747,6 +747,34 @@ static void a_scattered_file_streams_with_one_walk_of_its_chain(void)
     check_scattered_stream("fat16_superfloppy");
 }
 
+static void check_deletes_files(const char *name)
+{
+    Card *card = mounted(name);
+    FatFile file;
+    CHECK(fat_delete(&card->volume, INTRO_PATH));
+    CHECK(!fat_open(&card->volume, INTRO_PATH, &file));
+    remount(card);
+    CHECK(!fat_open(&card->volume, INTRO_PATH, &file));
+    check_pattern_file(card, "/README.TXT", 2, 100);
+    check_pattern_file(card, "/notes.txt", 3, 700);
+    CHECK_EQUAL(FAT_RESERVE_CREATED, fat_reserve(&card->volume, "/.echo/after.bin", SMALL_SIZE));
+    remount(card);
+    check_cleared_file(card, "/.echo/after.bin", SMALL_SIZE);
+    CHECK(!fat_delete(&card->volume, INTRO_PATH));
+    sparse_card_free(&card->sparse);
+}
+static void fat32_deletes_a_file_and_frees_its_clusters(void)
+{
+    check_deletes_files("fat32_mbr");
+}
+static void fat16_deletes_a_file_and_frees_its_clusters(void)
+{
+    check_deletes_files("fat16_superfloppy");
+}
+static void exfat_deletes_a_file_and_frees_its_clusters(void)
+{
+    check_deletes_files("exfat_mbr");
+}
 int main(void)
 {
     static const TestCase cases[] = {
@@ -767,6 +795,9 @@ int main(void)
         TEST_CASE(an_empty_file_grows_from_nothing),
         TEST_CASE(a_reserved_file_streams_without_walking_its_chain_again),
         TEST_CASE(a_scattered_file_streams_with_one_walk_of_its_chain),
+        TEST_CASE(fat32_deletes_a_file_and_frees_its_clusters),
+        TEST_CASE(fat16_deletes_a_file_and_frees_its_clusters),
+        TEST_CASE(exfat_deletes_a_file_and_frees_its_clusters),
     };
     return test_run_all(cases, TEST_CASE_COUNT(cases));
 }

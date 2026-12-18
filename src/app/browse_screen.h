@@ -7,6 +7,7 @@
 #include "engine/spoken_store.h"
 #include "library/favorites.h"
 #include "library/library_browse.h"
+#include "ui/choice_screen.h"
 #include "ui/list_view.h"
 #include "ui/menu_screen.h"
 #include "ui/screen.h"
@@ -20,7 +21,7 @@ enum {
     BROWSE_LABEL_CAPACITY = 128,
     BROWSE_DETAIL_CAPACITY = 16,
     BROWSE_TITLE_CAPACITY = 96,
-    SONG_ACTION_COUNT = 2
+    SONG_ACTION_COUNT = 4
 };
 
 typedef struct BrowseRowStamp {
@@ -68,12 +69,14 @@ typedef struct BrowsePoolConfig {
     Toast *toast;
     SpokenStore *spoken;
     const uint8_t *options;
+    bool *rescan_requested;
     Screen *(*open_flow)(void *context, LibrarySection group, uint16_t subject, int level);
     void *flow_context;
 } BrowsePoolConfig;
 
 typedef struct SongActions {
     MenuScreen menu;
+    ChoiceScreen choice;
     MenuItem items[SONG_ACTION_COUNT];
     uint16_t track;
     uint32_t now_ms;

@@ -41,3 +41,4 @@ void app_request_rescan_if_music_changed(void);
 void app_show_splash(void);
 bool app_charging(void);
 bool app_idle(void);
+void app_reload_settings_files(void);

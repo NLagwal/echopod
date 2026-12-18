@@ -399,6 +399,22 @@ void player_seek(Player *player, uint32_t position_ms)
         player->paused_position_ms = position_ms;
     }
 }
+PlayerMark player_repeat_mark(Player *player)
+{
+    if (!player->loaded) {
+        return PLAYER_MARK_NO_TRACK;
+    }
+    uint8_t before = player_status(player).ab_repeat;
+    uint8_t after = hal_audio_repeat_mark(false);
+    if (before == 1 && after == 1) {
+        return PLAYER_MARK_REFUSED;
+    }
+    if (before == 0 && after == 0) {
+        return PLAYER_MARK_NO_TRACK;
+    }
+    static const PlayerMark MARKS[] = {PLAYER_MARK_CLEARED, PLAYER_MARK_A, PLAYER_MARK_B};
+    return MARKS[after % 3u];
+}
 
 void player_change_volume(Player *player, int delta)
 {
@@ -680,11 +696,13 @@ PlayerStatus player_status(const Player *player)
     bool known = player->has_track && library_read_track(player->library, player->track, &record);
     HalAudioFormat format = {.codec = HAL_AUDIO_CODEC_UNKNOWN};
     uint32_t position_ms = player->paused_position_ms;
+    uint8_t ab_repeat = 0;
     if (player->loaded) {
         HalAudioStatus audio = hal_audio_status();
         position_ms = audio.position_ms;
         if (audio.token == player->current_token) {
             format = audio.format;
+            ab_repeat = audio.repeat;
         }
     }
     return (PlayerStatus){
@@ -703,6 +721,7 @@ PlayerStatus player_status(const Player *player)
         .chapter = player->has_track && player->chapters.count > 0
                        ? mp4_chapter_at(&player->chapters, position_ms)
                        : 0,
+        .ab_repeat = ab_repeat,
     };
 }
 

@@ -5,7 +5,7 @@
 #include "core/hash.h"
 
 enum {
-    VERSION = 11,
+    VERSION = 12,
     FIRST_VERSION = 1,
     AUTO_OFF_VERSION = 2,
     USB_MODE_VERSION = 3,
@@ -17,6 +17,7 @@ enum {
     WIDE_VERSION = 9,
     HOME_MENU_VERSION = 10,
     EXPANDED_VERSION = 11,
+    EXTENDED_VERSION = 12,
     FILTER_SHIFT = 5,
     BALANCE_MASK = 0x1F,
     MAGIC_SIZE = 4,
@@ -39,6 +40,10 @@ enum {
     OPTIONS_FIELD = 20,
     V8_OPTION_COUNT = 8,
     V8_CHECKSUM_FIELD = OPTIONS_FIELD + V8_OPTION_COUNT,
+    V11_CHECKSUM_FIELD = 46,
+    SAFE_VOLUME_FIELD = 46,
+    SAFE_LEVEL_FIELD = 47,
+    TEXT_SIZE_FIELD = 48,
     CHECKSUM_FIELD = SETTINGS_FILE_SIZE - 4,
     DEFAULT_BRIGHTNESS = 7,
     DEFAULT_TIMEOUT_OPTION = 2,
@@ -47,10 +52,16 @@ enum {
     MILLISECONDS_PER_MINUTE = 60000,
     MILLISECONDS_PER_SECOND = 1000,
     EVERY_BYTE_VALUE = 0,
-    BITS_PER_BYTE = 8
+    BITS_PER_BYTE = 8,
+    BUTTONS_VERSION = 1,
+    BUTTONS_VERSION_FIELD = 4,
+    BUTTONS_COUNT_FIELD = 5,
+    BUTTONS_ACTIONS_FIELD = 6,
+    BUTTONS_CHECKSUM_FIELD = 14
 };
 
 static const uint8_t MAGIC[MAGIC_SIZE] = {'E', 'M', 'S', 'T'};
+static const uint8_t BUTTONS_MAGIC[MAGIC_SIZE] = {'E', 'M', 'B', 'T'};
 static const uint16_t TIMEOUT_SECONDS[SCREEN_TIMEOUT_OPTION_COUNT] = {10, 20, 30, 60, 120, 300, 0};
 static const uint8_t SLEEP_MINUTES[SLEEP_TIMER_OPTION_COUNT] = {0, 15, 30, 45, 60, 90, 120};
 static const uint8_t AUTO_OFF_MINUTES[AUTO_OFF_OPTION_COUNT] = {0, 1, 5, 10};
@@ -105,6 +116,9 @@ Settings settings_defaults(void)
         .language = LANGUAGE_ENGLISH,
         .filter = 0,
         .balance = SETTINGS_BALANCE_CENTER,
+        .safe_start_volume = true,
+        .safe_start_volume_level = SETTINGS_DEFAULT_SAFE_START_VOLUME,
+        .text_size = TEXT_SIZE_MEDIUM,
     };
 }
 
@@ -138,6 +152,11 @@ uint32_t settings_animation_ms(const uint8_t *options, uint32_t normal_ms)
     uint8_t speed = options != NULL ? options[OPTION_ANIMATION_SPEED] : ANIMATION_NORMAL;
     uint32_t percent = speed < ANIMATION_SPEED_COUNT ? ANIMATION_PERCENT[speed] : 100;
     return normal_ms * percent / 100;
+}
+uint8_t settings_safe_start_volume(const Settings *settings, uint8_t volume)
+{
+    bool capped = settings->safe_start_volume && volume > settings->safe_start_volume_level;
+    return capped ? settings->safe_start_volume_level : volume;
 }
 
 _Static_assert(OPTION_MUSIC_MENU_EXTRA == OPTION_MUSIC_MENU + 1,
@@ -174,9 +193,10 @@ uint16_t settings_option_count(SettingOption option)
 
 static int checksum_field_of(uint8_t version)
 {
-    return version < OPTIONS_VERSION ? OLD_CHECKSUM_FIELD
-           : version < WIDE_VERSION  ? V8_CHECKSUM_FIELD
-           : version < EXPANDED_VERSION ? CHECKSUM_FIELD - 2
+    return version < OPTIONS_VERSION    ? OLD_CHECKSUM_FIELD
+           : version < WIDE_VERSION     ? V8_CHECKSUM_FIELD
+           : version < EXPANDED_VERSION ? V11_CHECKSUM_FIELD - 2
+           : version < EXTENDED_VERSION ? V11_CHECKSUM_FIELD
                                         : CHECKSUM_FIELD;
 }
 
@@ -232,6 +252,9 @@ void settings_encode(const Settings *settings, uint8_t *bytes)
     for (int option = 0; option < SETTINGS_OPTION_COUNT; option++) {
         bytes[OPTIONS_FIELD + option] = settings->options[option];
     }
+    bytes[SAFE_VOLUME_FIELD] = settings->safe_start_volume ? 1 : 0;
+    bytes[SAFE_LEVEL_FIELD] = settings->safe_start_volume_level;
+    bytes[TEXT_SIZE_FIELD] = (uint8_t)settings->text_size;
     put_u32(bytes, CHECKSUM_FIELD, checksum_of(bytes));
 }
 
@@ -274,6 +297,9 @@ static bool values_valid(const uint8_t *bytes)
            (bytes[VERSION_FIELD] < DAC_VERSION ||
             ((bytes[DAC_FIELD] >> FILTER_SHIFT) < DAC_FILTER_COUNT &&
              (bytes[DAC_FIELD] & BALANCE_MASK) < SETTINGS_BALANCE_STEPS)) &&
+           (bytes[VERSION_FIELD] < EXTENDED_VERSION ||
+            (bytes[SAFE_VOLUME_FIELD] <= 1 && bytes[SAFE_LEVEL_FIELD] <= SETTINGS_VOLUME_MAX &&
+             bytes[TEXT_SIZE_FIELD] < TEXT_SIZE_COUNT)) &&
            options_valid(bytes);
 }
 
@@ -306,12 +332,72 @@ bool settings_decode(const uint8_t *bytes, uint32_t length, Settings *settings)
         .filter = bytes[VERSION_FIELD] < DAC_VERSION ? 0 : bytes[DAC_FIELD] >> FILTER_SHIFT,
         .balance = bytes[VERSION_FIELD] < DAC_VERSION ? SETTINGS_BALANCE_CENTER
                                                       : bytes[DAC_FIELD] & BALANCE_MASK,
+        .safe_start_volume =
+            bytes[VERSION_FIELD] < EXTENDED_VERSION ? true : bytes[SAFE_VOLUME_FIELD] != 0,
+        .safe_start_volume_level = bytes[VERSION_FIELD] < EXTENDED_VERSION
+                                       ? (uint8_t)SETTINGS_DEFAULT_SAFE_START_VOLUME
+                                       : bytes[SAFE_LEVEL_FIELD],
+        .text_size = bytes[VERSION_FIELD] < EXTENDED_VERSION ? TEXT_SIZE_MEDIUM
+                                                             : (TextSize)bytes[TEXT_SIZE_FIELD],
     };
     for (int option = 0; option < option_count_of(bytes[VERSION_FIELD]); option++) {
         settings->options[option] = bytes[OPTIONS_FIELD + option];
     }
     if (bytes[VERSION_FIELD] < HOME_MENU_VERSION) {
         settings->options[OPTION_HOME_MENU] = 0;
+    }
+    return true;
+}
+ButtonAction settings_default_button_action(PlaybackButton button)
+{
+    (void)button;
+    return BUTTON_ACTION_DEFAULT;
+}
+ButtonAction settings_button_action(const Settings *settings, PlaybackButton button)
+{
+    if ((unsigned)button >= PLAYBACK_BUTTON_COUNT ||
+        settings->button_actions[button] >= BUTTON_ACTION_COUNT) {
+        return BUTTON_ACTION_DEFAULT;
+    }
+    return (ButtonAction)settings->button_actions[button];
+}
+static uint32_t buttons_checksum(const uint8_t *bytes)
+{
+    return hash_update(HASH_START, bytes, BUTTONS_CHECKSUM_FIELD);
+}
+void settings_buttons_encode(const Settings *settings, uint8_t *bytes)
+{
+    for (int index = 0; index < SETTINGS_BUTTONS_FILE_SIZE; index++) {
+        bytes[index] = index < MAGIC_SIZE ? BUTTONS_MAGIC[index] : 0;
+    }
+    bytes[BUTTONS_VERSION_FIELD] = BUTTONS_VERSION;
+    bytes[BUTTONS_COUNT_FIELD] = PLAYBACK_BUTTON_COUNT;
+    for (int index = 0; index < PLAYBACK_BUTTON_COUNT; index++) {
+        bytes[BUTTONS_ACTIONS_FIELD + index] =
+            (uint8_t)settings_button_action(settings, (PlaybackButton)index);
+    }
+    put_u32(bytes, BUTTONS_CHECKSUM_FIELD, buttons_checksum(bytes));
+}
+bool settings_buttons_decode(const uint8_t *bytes, uint32_t length, Settings *settings)
+{
+    if (length != SETTINGS_BUTTONS_FILE_SIZE) {
+        return false;
+    }
+    for (int index = 0; index < MAGIC_SIZE; index++) {
+        if (bytes[index] != BUTTONS_MAGIC[index]) {
+            return false;
+        }
+    }
+    if (bytes[BUTTONS_VERSION_FIELD] != BUTTONS_VERSION ||
+        bytes[BUTTONS_COUNT_FIELD] != PLAYBACK_BUTTON_COUNT ||
+        get_u32(bytes, BUTTONS_CHECKSUM_FIELD) != buttons_checksum(bytes)) {
+        return false;
+    }
+    for (int index = 0; index < PLAYBACK_BUTTON_COUNT; index++) {
+        if (bytes[BUTTONS_ACTIONS_FIELD + index] >= BUTTON_ACTION_COUNT) {
+            return false;
+        }
+        settings->button_actions[index] = bytes[BUTTONS_ACTIONS_FIELD + index];
     }
     return true;
 }

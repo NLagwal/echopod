@@ -934,14 +934,24 @@ static void draw_times(const NowPlayingScreen *now_playing, Canvas *canvas, cons
 static void modes_text(const PlayerStatus *status, char *buffer, size_t capacity)
 {
     StringBuilder builder = string_builder_make(buffer, capacity);
-    if (status->shuffle != SHUFFLE_OFF) {
+    bool shuffle = status->shuffle != SHUFFLE_OFF;
+    bool repeat = status->repeat != REPEAT_OFF;
+    bool ab = status->ab_repeat != 0;
+    if (shuffle) {
         string_builder_append(&builder, i18n_text(SHUFFLE_TEXT[status->shuffle - 1]));
     }
-    if (status->shuffle != SHUFFLE_OFF && status->repeat != REPEAT_OFF) {
-        string_builder_append(&builder, SEPARATOR);
-    }
-    if (status->repeat != REPEAT_OFF) {
+    if (repeat) {
+        if (shuffle) {
+            string_builder_append(&builder, SEPARATOR);
+        }
         string_builder_append(&builder, i18n_text(REPEAT_TEXT[status->repeat - 1]));
+    }
+    if (ab) {
+        if (shuffle || repeat) {
+            string_builder_append(&builder, SEPARATOR);
+        }
+        string_builder_append(&builder,
+                              i18n_text(status->ab_repeat == 2 ? STR_AB_ACTIVE : STR_AB_READY));
     }
 }
 

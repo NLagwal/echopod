@@ -57,6 +57,7 @@ typedef struct KeyTracker {
 } KeyTracker;
 
 void key_tracker_init(KeyTracker *tracker, const KeyConfig *config);
+void key_tracker_cancel(KeyTracker *tracker, Key key);
 void key_tracker_set_behavior(KeyTracker *tracker, Key key, KeyBehavior behavior);
 void key_tracker_set_long_press(KeyTracker *tracker, Key key, uint32_t long_press_ms);
 void key_tracker_key_down(KeyTracker *tracker, Key key, uint32_t now_ms);

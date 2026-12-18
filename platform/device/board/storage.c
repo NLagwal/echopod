@@ -119,6 +119,12 @@ void hal_file_close(HalFile *file)
     file->handle = -1;
 }
 
+bool hal_file_delete(const char *path)
+{
+    int which = CARD_VOLUME;
+    FatVolume *volume = volume_for(&path, &which);
+    return volume != NULL && fat_delete(volume, path);
+}
 bool hal_file_write(const char *path, const void *bytes, uint32_t length)
 {
     FatFile file;

@@ -4,6 +4,8 @@
 #include "core/hash.h"
 #include "engine/equalizer_store.h"
 #include "engine/favorites_store.h"
+#include "engine/hidden_store.h"
+#include "engine/settings_backup.h"
 #include "engine/settings_store.h"
 #include "fake_hal.h"
 #include "fixture_library.h"
@@ -87,7 +89,7 @@ static void a_settings_file_from_before_orientation_loads_in_landscape(void)
     CHECK_EQUAL(ORIENTATION_LANDSCAPE, settings.settings.orientation);
 }
 
-static void a_32_byte_version_8_settings_file_loads_and_is_saved_as_version_11(void)
+static void a_32_byte_version_8_settings_file_loads_and_is_saved_as_version_12(void)
 {
     Settings older = settings_defaults();
     older.brightness = BRIGHT;
@@ -108,7 +110,7 @@ static void a_32_byte_version_8_settings_file_loads_and_is_saved_as_version_11(v
     int writes = fake_hal_write_count();
     CHECK(settings_store_save(&settings));
     CHECK_EQUAL(writes + 1, fake_hal_write_count());
-    CHECK_EQUAL(11, settings.saved[VERSION_FIELD]);
+    CHECK_EQUAL(12, settings.saved[VERSION_FIELD]);
     uint32_t size = 0;
     fake_hal_file_bytes(SETTINGS_STORE_PATH, &size);
     CHECK_EQUAL(SETTINGS_FILE_SIZE, size);
@@ -270,6 +272,60 @@ static void a_missing_file_preset_falls_back_to_off(void)
     CHECK_EQUAL(0, fake_hal_equalizer().band_count);
 }
 
+static void backups_save_and_restore_the_settings(void)
+{
+    fake_hal_reset();
+    fake_hal_add_file(SETTINGS_BACKUP_PATH, NULL, SETTINGS_BACKUP_FILE_BYTES);
+    settings_store_load(&settings);
+    settings.settings.brightness = BRIGHT;
+    CHECK(settings_store_save(&settings));
+    CHECK(settings_backup_save());
+    CHECK(settings_backup_present());
+    settings.settings.brightness = 3;
+    CHECK(settings_store_save(&settings));
+    fake_hal_set_reserve_result(HAL_RESERVE_CREATED);
+    CHECK(settings_backup_restore());
+    settings_store_load(&settings);
+    CHECK_EQUAL(BRIGHT, settings.settings.brightness);
+}
+static void a_corrupted_or_missing_backup_is_refused(void)
+{
+    fake_hal_reset();
+    CHECK(!settings_backup_present());
+    CHECK(!settings_backup_restore());
+    fake_hal_add_file(SETTINGS_BACKUP_PATH, NULL, SETTINGS_BACKUP_FILE_BYTES);
+    fake_hal_set_reserve_result(HAL_RESERVE_CREATED);
+    CHECK(settings_backup_save());
+    uint8_t one = 1;
+    CHECK(hal_file_write_at(SETTINGS_BACKUP_PATH, 5, &one, 1));
+    CHECK(!settings_backup_present());
+    CHECK(!settings_backup_restore());
+    CHECK(settings_backup_save());
+    CHECK(hal_file_write_at(SETTINGS_BACKUP_PATH, 17, &one, 1));
+    CHECK(settings_backup_present());
+    CHECK(!settings_backup_restore());
+}
+static void hidden_tracks_save_and_load(void)
+{
+    fake_hal_reset();
+    HiddenStore store;
+    hidden_store_load(&store);
+    CHECK_EQUAL(0, store.count);
+    const char *path = "AC DC/Back In Black/1-01.flac";
+    CHECK_EQUAL(0, hidden_store_add(&store, path, "1-01.flac"));
+    CHECK_EQUAL(1, hidden_store_add(&store, path, "1-01.flac"));
+    CHECK(hidden_store_contains(&store, hidden_store_key(path)));
+    CHECK(hidden_store_save(&store));
+    HiddenStore loaded;
+    hidden_store_load(&loaded);
+    CHECK_EQUAL(1, loaded.count);
+    CHECK(hidden_store_contains(&loaded, hidden_store_key(path)));
+    CHECK_EQUAL(0, strcmp(loaded.records[0].label, "1-01.flac"));
+    CHECK(hidden_store_remove(&loaded, 0));
+    CHECK(hidden_store_save(&loaded));
+    hidden_store_load(&loaded);
+    CHECK_EQUAL(0, loaded.count);
+}
 int main(void)
 {
     static const TestCase cases[] = {
@@ -278,7 +334,7 @@ int main(void)
         TEST_CASE(unchanged_settings_are_not_written_again),
         TEST_CASE(a_corrupted_settings_file_falls_back_to_the_defaults),
         TEST_CASE(a_settings_file_from_before_orientation_loads_in_landscape),
-        TEST_CASE(a_32_byte_version_8_settings_file_loads_and_is_saved_as_version_11),
+        TEST_CASE(a_32_byte_version_8_settings_file_loads_and_is_saved_as_version_12),
         TEST_CASE(the_orientation_is_loaded_again),
         TEST_CASE(hardware_settings_reach_the_hal),
         TEST_CASE(toggling_an_album_adds_it_and_saves),
@@ -291,6 +347,9 @@ int main(void)
         TEST_CASE(without_a_covers_file_nothing_grows),
         TEST_CASE(a_file_preset_is_loaded_and_applied),
         TEST_CASE(a_missing_file_preset_falls_back_to_off),
+        TEST_CASE(backups_save_and_restore_the_settings),
+        TEST_CASE(a_corrupted_or_missing_backup_is_refused),
+        TEST_CASE(hidden_tracks_save_and_load),
     };
     return test_run_all(cases, TEST_CASE_COUNT(cases));
 }

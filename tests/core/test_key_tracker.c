@@ -323,6 +323,21 @@ static void a_screen_can_change_a_keys_hold_time(void)
     CHECK_EQUAL(KEY_GESTURE_PRESS, next_gesture(&tracker, KEY_PLAY));
 }
 
+static void cancelling_a_key_drops_its_press_and_state(void)
+{
+    KeyTracker tracker = make_tracker();
+    key_tracker_key_down(&tracker, KEY_PLAY, 1000);
+    key_tracker_key_down(&tracker, KEY_MENU, 1000);
+    key_tracker_key_up(&tracker, KEY_MENU, 1050);
+    key_tracker_cancel(&tracker, KEY_MENU);
+    key_tracker_cancel(&tracker, KEY_PLAY);
+    CHECK_EQUAL(NO_EVENT, next_gesture(&tracker, KEY_MENU));
+    key_tracker_key_up(&tracker, KEY_PLAY, 1060);
+    CHECK_EQUAL(NO_EVENT, next_gesture(&tracker, KEY_PLAY));
+    key_tracker_key_down(&tracker, KEY_PLAY, 2000);
+    key_tracker_key_up(&tracker, KEY_PLAY, 2050);
+    CHECK_EQUAL(KEY_GESTURE_PRESS, next_gesture(&tracker, KEY_PLAY));
+}
 int main(void)
 {
     static const TestCase cases[] = {
@@ -351,6 +366,7 @@ int main(void)
         TEST_CASE(a_press_key_released_after_a_switch_back_emits_nothing),
         TEST_CASE(events_carry_the_time_they_happened),
         TEST_CASE(a_screen_can_change_a_keys_hold_time),
+        TEST_CASE(cancelling_a_key_drops_its_press_and_state),
     };
     return test_run_all(cases, TEST_CASE_COUNT(cases));
 }

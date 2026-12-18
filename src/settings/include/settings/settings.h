@@ -199,6 +199,36 @@ typedef enum RockerMode {
     ROCKER_VOLUME_SEEK,
     ROCKER_MODE_COUNT
 } RockerMode;
+typedef enum ButtonAction {
+    BUTTON_ACTION_DEFAULT,
+    BUTTON_ACTION_NONE,
+    BUTTON_ACTION_PLAY_PAUSE,
+    BUTTON_ACTION_UP_NEXT,
+    BUTTON_ACTION_AB_REPEAT,
+    BUTTON_ACTION_NEXT,
+    BUTTON_ACTION_PREVIOUS,
+    BUTTON_ACTION_VOLUME_UP,
+    BUTTON_ACTION_VOLUME_DOWN,
+    BUTTON_ACTION_HOME,
+    BUTTON_ACTION_COUNT
+} ButtonAction;
+typedef enum PlaybackButton {
+    PLAYBACK_VOLUME_UP_TAP,
+    PLAYBACK_VOLUME_UP_HOLD,
+    PLAYBACK_VOLUME_DOWN_TAP,
+    PLAYBACK_VOLUME_DOWN_HOLD,
+    PLAYBACK_PLAY_TAP,
+    PLAYBACK_PLAY_HOLD,
+    PLAYBACK_MENU_TAP,
+    PLAYBACK_MENU_HOLD,
+    PLAYBACK_BUTTON_COUNT
+} PlaybackButton;
+typedef enum TextSize {
+    TEXT_SIZE_SMALL,
+    TEXT_SIZE_MEDIUM,
+    TEXT_SIZE_LARGE,
+    TEXT_SIZE_COUNT
+} TextSize;
 
 enum {
     ACCENT_COUNT = 8,
@@ -218,6 +248,7 @@ enum {
     SETTINGS_BRIGHTNESS_MIN = 1,
     SETTINGS_BRIGHTNESS_MAX = 10,
     SETTINGS_VOLUME_MAX = 50,
+    SETTINGS_DEFAULT_SAFE_START_VOLUME = 20,
     SETTINGS_DEFAULT_DAC_VOLUME = 30,
     DAC_FILTER_COUNT = 5,
     SETTINGS_BALANCE_STEPS = 25,
@@ -225,8 +256,10 @@ enum {
     SCREEN_TIMEOUT_OPTION_COUNT = 7,
     SLEEP_TIMER_OPTION_COUNT = 7,
     AUTO_OFF_OPTION_COUNT = 4,
-    SETTINGS_FILE_SIZE = 50,
-    SETTINGS_V8_FILE_SIZE = 32
+    SETTINGS_V8_FILE_SIZE = 32,
+    SETTINGS_V11_FILE_SIZE = 50,
+    SETTINGS_FILE_SIZE = 56,
+    SETTINGS_BUTTONS_FILE_SIZE = 18
 };
 
 typedef struct Settings {
@@ -245,6 +278,10 @@ typedef struct Settings {
     Language language;
     uint8_t filter;
     uint8_t balance;
+    bool safe_start_volume;
+    uint8_t safe_start_volume_level;
+    TextSize text_size;
+    uint8_t button_actions[PLAYBACK_BUTTON_COUNT];
     uint8_t options[SETTINGS_OPTION_COUNT];
 } Settings;
 
@@ -256,7 +293,12 @@ uint32_t settings_auto_off_option_minutes(int option);
 uint32_t settings_auto_off_ms(const Settings *settings);
 uint16_t settings_option_count(SettingOption option);
 uint32_t settings_animation_ms(const uint8_t *options, uint32_t normal_ms);
+uint8_t settings_safe_start_volume(const Settings *settings, uint8_t volume);
 bool settings_menu_row_hidden(const uint8_t *options, int row);
 void settings_menu_row_toggle(uint8_t *options, int row);
 void settings_encode(const Settings *settings, uint8_t *bytes);
 bool settings_decode(const uint8_t *bytes, uint32_t length, Settings *settings);
+ButtonAction settings_default_button_action(PlaybackButton button);
+ButtonAction settings_button_action(const Settings *settings, PlaybackButton button);
+void settings_buttons_encode(const Settings *settings, uint8_t *bytes);
+bool settings_buttons_decode(const uint8_t *bytes, uint32_t length, Settings *settings);

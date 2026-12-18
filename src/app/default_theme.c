@@ -75,10 +75,40 @@ void default_theme_enlarge_status(Theme *theme)
     if (!theme_is_portrait(theme)) {
         return;
     }
+    int title_height = theme->metrics.header_height - theme->metrics.status_height;
     theme->metrics.status_height = LARGE_STATUS_HEIGHT;
-    theme->metrics.header_height = LARGE_STATUS_HEIGHT + PORTRAIT_TITLE_HEIGHT;
+    theme->metrics.header_height = LARGE_STATUS_HEIGHT + title_height;
     theme->metrics.status_icon_size = LARGE_STATUS_ICON_SIZE;
     theme->fonts.status = &FONT_INTER_REGULAR_16;
+}
+void default_theme_set_text_size(Theme *theme, TextSize size)
+{
+    int title_height = PORTRAIT_TITLE_HEIGHT;
+    switch (size) {
+    case TEXT_SIZE_SMALL:
+        theme->fonts.title = &FONT_INTER_SEMIBOLD_14;
+        theme->fonts.body = &FONT_INTER_REGULAR_14;
+        theme->metrics.row_height = 20;
+        title_height = 22;
+        break;
+    case TEXT_SIZE_LARGE:
+        theme->fonts.title = &FONT_INTER_SEMIBOLD_20;
+        theme->fonts.body = &FONT_INTER_REGULAR_20;
+        theme->metrics.row_height = 32;
+        title_height = 28;
+        break;
+    case TEXT_SIZE_MEDIUM:
+    case TEXT_SIZE_COUNT:
+        theme->fonts.title = &FONT_INTER_SEMIBOLD_16;
+        theme->fonts.body = &FONT_INTER_REGULAR_16;
+        theme->metrics.row_height = 24;
+        break;
+    }
+    if (theme_is_portrait(theme)) {
+        theme->metrics.header_height = theme->metrics.status_height + title_height;
+    } else {
+        theme->metrics.header_height = title_height;
+    }
 }
 
 bool default_theme_takes_accent(const ThemePackage *package)

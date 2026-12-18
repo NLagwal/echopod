@@ -8,3 +8,5 @@
 bool exfat_next_entry(FatVolume *volume, FatDirCursor *cursor, FatDirEntry *entry);
 bool exfat_find_entry(FatVolume *volume, FatFile *directory, const char *name, size_t length,
                       FatFile *found);
+bool exfat_locate_entry(FatVolume *volume, FatFile *directory, const char *name, size_t length,
+                        FatFile *found, FatLocatedEntry *where);

@@ -39,6 +39,23 @@ void key_tracker_init(KeyTracker *tracker, const KeyConfig *config)
 {
     *tracker = (KeyTracker){.config = *config};
 }
+void key_tracker_cancel(KeyTracker *tracker, Key key)
+{
+    tracker->states[key] = (KeyState){0};
+    uint32_t length = tracker->queue_length;
+    uint32_t kept = 0;
+    for (uint32_t index = 0; index < length; index++) {
+        uint32_t slot = (tracker->queue_start + index) % KEY_TRACKER_QUEUE_CAPACITY;
+        if (tracker->queue[slot].key == key) {
+            continue;
+        }
+        uint32_t destination = (tracker->queue_start + kept) % KEY_TRACKER_QUEUE_CAPACITY;
+        tracker->queue[destination] = tracker->queue[slot];
+        tracker->times[destination] = tracker->times[slot];
+        kept++;
+    }
+    tracker->queue_length = kept;
+}
 
 void key_tracker_set_behavior(KeyTracker *tracker, Key key, KeyBehavior behavior)
 {

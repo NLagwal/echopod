@@ -173,6 +173,7 @@ static void build_music(AppScreens *screens, AppScreensContext context)
         .toast = context.toast,
         .spoken = context.spoken,
         .options = context.settings->settings.options,
+        .rescan_requested = context.rescan_requested,
         .open_flow = open_group_flow,
         .flow_context = &screens->cover_flow,
     };

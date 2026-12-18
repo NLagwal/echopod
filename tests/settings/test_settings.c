@@ -14,8 +14,10 @@ enum {
     OPTIONS_FIELD = 20,
     V8_CHECKSUM_FIELD = 28,
     V9_CHECKSUM_FIELD = 44,
-    CURRENT_VERSION = 11,
-    CURRENT_CHECKSUM_FIELD = 46,
+    CURRENT_VERSION = 12,
+    CURRENT_CHECKSUM_FIELD = 52,
+    V11_CHECKSUM_FIELD = 46,
+    V11_FILE_SIZE = 50,
     V8_OPTION_COUNT = 8,
     NOW_PLAYING_FACE_FIELD = 41,
     NEVER_OPTION = 6
@@ -47,6 +49,7 @@ static void rewrite_checksum(uint8_t *bytes)
         bytes[CHECKSUM_FIELD + index] = (uint8_t)(checksum >> (8 * index));
     }
 }
+static void put_checksum(uint8_t *bytes, int field);
 
 static void defaults_are_comfortable(void)
 {
@@ -332,7 +335,7 @@ static void out_of_range_values_are_rejected(void)
     uint8_t bytes[SETTINGS_FILE_SIZE];
     settings_encode(&settings, bytes);
     bytes[BRIGHTNESS_FIELD] = SETTINGS_BRIGHTNESS_MAX + 1;
-    rewrite_checksum(bytes);
+    put_checksum(bytes, CURRENT_CHECKSUM_FIELD);
     CHECK(!settings_decode(bytes, sizeof bytes, &settings));
 }
 
@@ -427,6 +430,9 @@ static void check_same_values(const Settings *expected, const Settings *actual)
     CHECK_EQUAL(expected->language, actual->language);
     CHECK_EQUAL(expected->filter, actual->filter);
     CHECK_EQUAL(expected->balance, actual->balance);
+    CHECK_EQUAL(expected->safe_start_volume, actual->safe_start_volume);
+    CHECK_EQUAL(expected->safe_start_volume_level, actual->safe_start_volume_level);
+    CHECK_EQUAL(expected->text_size, actual->text_size);
 }
 
 static void the_new_options_default_to_their_first_choice(void)
@@ -466,19 +472,22 @@ static void the_animation_speed_scales_animation_times(void)
     CHECK_EQUAL(70u, settings_animation_ms(NULL, 70));
 }
 
-static void a_version_11_file_is_50_bytes_with_the_checksum_at_the_end(void)
+static void a_version_12_file_is_56_bytes_with_the_checksum_at_the_end(void)
 {
     Settings settings = settings_with_every_option_at_its_top();
     uint8_t bytes[SETTINGS_FILE_SIZE];
     settings_encode(&settings, bytes);
-    CHECK_EQUAL(50, SETTINGS_FILE_SIZE);
+    CHECK_EQUAL(56, SETTINGS_FILE_SIZE);
     CHECK_EQUAL(CURRENT_VERSION, bytes[VERSION_FIELD]);
     CHECK_EQUAL(ANIMATION_FASTER, bytes[OPTIONS_FIELD + OPTION_ANIMATION_SPEED]);
     CHECK_EQUAL(1, bytes[OPTIONS_FIELD + OPTION_LISTEN_HISTORY]);
     CHECK_EQUAL(NP_FACE_OPTION_SLOTS - 1, bytes[NOW_PLAYING_FACE_FIELD]);
+    CHECK_EQUAL(1, bytes[46]);
+    CHECK_EQUAL(SETTINGS_DEFAULT_SAFE_START_VOLUME, bytes[47]);
+    CHECK_EQUAL(TEXT_SIZE_MEDIUM, bytes[48]);
     uint32_t checksum = hash_update(HASH_START, bytes, CURRENT_CHECKSUM_FIELD);
-    CHECK_EQUAL(checksum, (uint32_t)bytes[46] | (uint32_t)bytes[47] << 8 |
-                              (uint32_t)bytes[48] << 16 | (uint32_t)bytes[49] << 24);
+    CHECK_EQUAL(checksum, (uint32_t)bytes[52] | (uint32_t)bytes[53] << 8 |
+                              (uint32_t)bytes[54] << 16 | (uint32_t)bytes[55] << 24);
     Settings decoded;
     CHECK(!settings_decode(bytes, SETTINGS_FILE_SIZE - 1, &decoded));
     CHECK(!settings_decode(bytes, SETTINGS_V8_FILE_SIZE, &decoded));
@@ -487,6 +496,55 @@ static void a_version_11_file_is_50_bytes_with_the_checksum_at_the_end(void)
     for (int option = 0; option < SETTINGS_OPTION_COUNT; option++) {
         CHECK_EQUAL(settings.options[option], decoded.options[option]);
     }
+}
+static void a_version_11_file_keeps_its_values_and_uses_the_new_defaults(void)
+{
+    Settings settings = custom_settings();
+    uint8_t bytes[SETTINGS_FILE_SIZE];
+    settings_encode(&settings, bytes);
+    bytes[VERSION_FIELD] = 11;
+    put_checksum(bytes, V11_CHECKSUM_FIELD);
+    Settings decoded;
+    CHECK(!settings_decode(bytes, V11_FILE_SIZE - 1, &decoded));
+    CHECK(settings_decode(bytes, V11_FILE_SIZE, &decoded));
+    CHECK_EQUAL(settings.volume, decoded.volume);
+    CHECK_EQUAL(settings.filter, decoded.filter);
+    CHECK_EQUAL(settings.balance, decoded.balance);
+    CHECK(decoded.safe_start_volume);
+    CHECK_EQUAL(SETTINGS_DEFAULT_SAFE_START_VOLUME, decoded.safe_start_volume_level);
+    CHECK_EQUAL(TEXT_SIZE_MEDIUM, decoded.text_size);
+}
+static void safe_start_volume_caps_the_starting_volume(void)
+{
+    Settings settings = settings_defaults();
+    CHECK_EQUAL(SETTINGS_DEFAULT_SAFE_START_VOLUME,
+                settings_safe_start_volume(&settings, SETTINGS_VOLUME_MAX));
+    CHECK_EQUAL(8, settings_safe_start_volume(&settings, 8));
+    settings.safe_start_volume_level = 30;
+    CHECK_EQUAL(30, settings_safe_start_volume(&settings, 42));
+    settings.safe_start_volume = false;
+    CHECK_EQUAL(42, settings_safe_start_volume(&settings, 42));
+}
+static void the_new_fields_survive_a_round_trip(void)
+{
+    Settings settings = custom_settings();
+    settings.safe_start_volume = false;
+    settings.safe_start_volume_level = 35;
+    settings.text_size = TEXT_SIZE_LARGE;
+    uint8_t bytes[SETTINGS_FILE_SIZE];
+    settings_encode(&settings, bytes);
+    Settings decoded;
+    CHECK(settings_decode(bytes, sizeof bytes, &decoded));
+    CHECK(!decoded.safe_start_volume);
+    CHECK_EQUAL(35, decoded.safe_start_volume_level);
+    CHECK_EQUAL(TEXT_SIZE_LARGE, decoded.text_size);
+    bytes[47] = SETTINGS_VOLUME_MAX + 1;
+    put_checksum(bytes, CURRENT_CHECKSUM_FIELD);
+    CHECK(!settings_decode(bytes, sizeof bytes, &decoded));
+    bytes[47] = 20;
+    bytes[48] = TEXT_SIZE_COUNT;
+    put_checksum(bytes, CURRENT_CHECKSUM_FIELD);
+    CHECK(!settings_decode(bytes, sizeof bytes, &decoded));
 }
 
 static void a_version_9_file_from_the_internal_storage_switch_shows_every_home_item(void)
@@ -647,17 +705,67 @@ static void a_theme_past_the_last_one_rejects_the_file(void)
     uint8_t bytes[SETTINGS_FILE_SIZE];
     settings_encode(&settings, bytes);
     bytes[OPTIONS_FIELD + OPTION_THEME] = THEME_COUNT;
-    rewrite_checksum(bytes);
+    put_checksum(bytes, CURRENT_CHECKSUM_FIELD);
     CHECK(!settings_decode(bytes, sizeof bytes, &settings));
 }
 
+static void button_actions_default_to_default(void)
+{
+    Settings settings = settings_defaults();
+    for (int button = 0; button < PLAYBACK_BUTTON_COUNT; button++) {
+        CHECK_EQUAL(BUTTON_ACTION_DEFAULT, settings_default_button_action((PlaybackButton)button));
+        CHECK_EQUAL(BUTTON_ACTION_DEFAULT,
+                    settings_button_action(&settings, (PlaybackButton)button));
+    }
+}
+static void button_actions_survive_a_round_trip(void)
+{
+    Settings settings = settings_defaults();
+    settings.button_actions[PLAYBACK_PLAY_HOLD] = BUTTON_ACTION_AB_REPEAT;
+    settings.button_actions[PLAYBACK_MENU_HOLD] = BUTTON_ACTION_UP_NEXT;
+    settings.button_actions[PLAYBACK_VOLUME_UP_TAP] = BUTTON_ACTION_VOLUME_UP;
+    uint8_t bytes[SETTINGS_BUTTONS_FILE_SIZE];
+    settings_buttons_encode(&settings, bytes);
+    CHECK_EQUAL('E', bytes[0]);
+    CHECK_EQUAL('M', bytes[1]);
+    CHECK_EQUAL('B', bytes[2]);
+    CHECK_EQUAL('T', bytes[3]);
+    CHECK_EQUAL(1, bytes[4]);
+    CHECK_EQUAL(PLAYBACK_BUTTON_COUNT, bytes[5]);
+    Settings decoded = settings_defaults();
+    CHECK(settings_buttons_decode(bytes, sizeof bytes, &decoded));
+    CHECK_EQUAL(BUTTON_ACTION_AB_REPEAT, settings_button_action(&decoded, PLAYBACK_PLAY_HOLD));
+    CHECK_EQUAL(BUTTON_ACTION_UP_NEXT, settings_button_action(&decoded, PLAYBACK_MENU_HOLD));
+    CHECK_EQUAL(BUTTON_ACTION_VOLUME_UP, settings_button_action(&decoded, PLAYBACK_VOLUME_UP_TAP));
+    CHECK_EQUAL(BUTTON_ACTION_DEFAULT, settings_button_action(&decoded, PLAYBACK_PLAY_TAP));
+}
+static void a_corrupted_button_file_is_rejected(void)
+{
+    Settings settings = settings_defaults();
+    uint8_t bytes[SETTINGS_BUTTONS_FILE_SIZE];
+    settings_buttons_encode(&settings, bytes);
+    bytes[6] = BUTTON_ACTION_COUNT;
+    Settings decoded = settings_defaults();
+    CHECK(!settings_buttons_decode(bytes, sizeof bytes, &decoded));
+    settings_buttons_encode(&settings, bytes);
+    bytes[4] = 2;
+    CHECK(!settings_buttons_decode(bytes, sizeof bytes, &decoded));
+    settings_buttons_encode(&settings, bytes);
+    CHECK(!settings_buttons_decode(bytes, sizeof bytes - 1, &decoded));
+}
 int main(void)
 {
     static const TestCase cases[] = {
+        TEST_CASE(button_actions_default_to_default),
+        TEST_CASE(button_actions_survive_a_round_trip),
+        TEST_CASE(a_corrupted_button_file_is_rejected),
         TEST_CASE(the_new_options_are_saved_and_read_back),
         TEST_CASE(the_new_options_default_to_their_first_choice),
         TEST_CASE(the_animation_speed_scales_animation_times),
-        TEST_CASE(a_version_11_file_is_50_bytes_with_the_checksum_at_the_end),
+        TEST_CASE(a_version_12_file_is_56_bytes_with_the_checksum_at_the_end),
+        TEST_CASE(a_version_11_file_keeps_its_values_and_uses_the_new_defaults),
+        TEST_CASE(safe_start_volume_caps_the_starting_volume),
+        TEST_CASE(the_new_fields_survive_a_round_trip),
         TEST_CASE(a_version_9_file_from_the_internal_storage_switch_shows_every_home_item),
         TEST_CASE(a_version_8_file_keeps_every_value_and_gets_the_new_defaults),
         TEST_CASE(a_version_8_file_is_saved_again_as_the_current_version),

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include "device/block_device.h"
@@ -81,6 +82,15 @@ typedef struct FatDirEntry {
     uint32_t listed_size;
     char name[FAT_NAME_CAPACITY];
 } FatDirEntry;
+typedef struct FatLocatedEntry {
+    uint32_t index;
+    uint32_t count;
+    uint32_t first_cluster;
+    uint32_t length;
+    uint32_t valid_length;
+    bool directory;
+    bool contiguous;
+} FatLocatedEntry;
 
 bool fat_mount(FatVolume *volume, BlockDevice device);
 uint32_t fat_exfat_utc_stamp(uint32_t timestamp, uint8_t utc_offset);
@@ -95,3 +105,6 @@ FatReserveResult fat_grow(FatVolume *volume, const char *path, uint32_t size);
 void fat_set_new_stamp(uint32_t dos_stamp);
 uint32_t fat_new_stamp(void);
 bool fat_file_sector(FatVolume *volume, FatFile *file, uint32_t sector_index, uint32_t *lba);
+bool fat_locate_entry(FatVolume *volume, FatFile *directory, const char *name, size_t length,
+                      FatFile *found, FatLocatedEntry *where);
+bool fat_delete(FatVolume *volume, const char *path);

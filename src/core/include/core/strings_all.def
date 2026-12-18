@@ -5,3 +5,4 @@
 #include "core/strings_system.def"
 #include "core/strings_library.def"
 #include "core/strings_language.def"
+#include "core/strings_buttons.def"

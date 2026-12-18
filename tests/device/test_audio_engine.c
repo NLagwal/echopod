@@ -758,6 +758,87 @@ static void the_position_keeps_counting_past_two_to_the_31st_frames(void)
     CHECK_EQUAL(SECONDS * MILLISECONDS, audio_engine_status(&engine).position_ms);
 }
 
+typedef struct LoopSource {
+    uint32_t position;
+} LoopSource;
+static LoopSource loop_source;
+static int32_t loop_left[16];
+static int32_t loop_right[16];
+static bool loop_open(void *context, const char *path, uint32_t start_ms, AudioTrackInfo *track)
+{
+    (void)path;
+    LoopSource *source_state = context;
+    source_state->position = start_ms * 44100u / 1000u;
+    *track = (AudioTrackInfo){
+        .stream = {.sample_rate = 44100, .channels = 2, .bits_per_sample = 16, .max_block = 16}};
+    return true;
+}
+static AudioFrameResult loop_next(void *context, AudioFrame *frame)
+{
+    LoopSource *source_state = context;
+    if (source_state->position >= 20000u) {
+        return AUDIO_FRAME_END;
+    }
+    uint32_t count = source_state->position + 16 <= 20000u ? 16 : 20000u - source_state->position;
+    for (uint32_t index = 0; index < count; index++) {
+        int32_t value = (int32_t)(source_state->position + index);
+        loop_left[index] = value;
+        loop_right[index] = -value;
+    }
+    *frame = (AudioFrame){.left = loop_left,
+                          .right = loop_right,
+                          .first_sample = source_state->position,
+                          .samples = count,
+                          .bits = 16};
+    source_state->position += count;
+    return AUDIO_FRAME_READY;
+}
+static void loop_release(void *context)
+{
+    (void)context;
+}
+static void loop_close(void *context)
+{
+    (void)context;
+}
+static void start_loop_engine(void)
+{
+    loop_source = (LoopSource){0};
+    AudioSource interface = {loop_open, loop_next, loop_release, loop_close, &loop_source};
+    audio_engine_init(
+        &engine, (AudioEngineConfig){.source = interface, .ring = ring, .ring_words = RING_WORDS});
+    audio_engine_set_volume(&engine, FULL_VOLUME);
+}
+static void loop_marks_wrap_from_b_back_to_a(void)
+{
+    start_loop_engine();
+    CHECK(audio_engine_play(&engine, "loop", 0, 1));
+    for (int round = 0; round < 60; round++) {
+        audio_engine_pump(&engine, 0);
+    }
+    audio_engine_observe(&engine, 441);
+    CHECK_EQUAL(1, audio_engine_repeat_mark(&engine, false));
+    CHECK_EQUAL(1, audio_engine_repeat_mark(&engine, false));
+    audio_engine_observe(&engine, 882);
+    CHECK_EQUAL(2, audio_engine_repeat_mark(&engine, false));
+    CHECK(audio_engine_restart_at(&engine, 441));
+    for (int round = 0; round < 260; round++) {
+        audio_engine_pump(&engine, 0);
+    }
+    static const uint32_t FRAMES[] = {0, 1, 440, 441, 442, 881, 882, 1000, 3199};
+    for (size_t index = 0; index < sizeof FRAMES / sizeof FRAMES[0]; index++) {
+        uint32_t frame = FRAMES[index];
+        int32_t expected = (int32_t)(441 + frame % 441);
+        CHECK_EQUAL(expected, (int32_t)ring[2 * (frame % RING_FRAMES)] >> 16);
+    }
+    CHECK_EQUAL(441u, audio_engine_status(&engine).position_samples);
+    audio_engine_observe(&engine, 737);
+    AudioEngineStatus status = audio_engine_status(&engine);
+    CHECK_EQUAL(737u, status.position_samples);
+    CHECK_EQUAL((uint32_t)((uint64_t)737 * 1000 / 44100), status.position_ms);
+    CHECK_EQUAL(0, audio_engine_repeat_mark(&engine, false));
+    CHECK_EQUAL(0u, engine.loop_state);
+}
 int main(void)
 {
     static const TestCase cases[] = {
@@ -801,6 +882,7 @@ int main(void)
         TEST_CASE(a_queued_track_at_an_unsupported_rate_is_refused_with_its_rate),
         TEST_CASE(a_missing_file_is_refused),
         TEST_CASE(the_ring_never_runs_ahead_of_the_dma_by_more_than_its_size),
+        TEST_CASE(loop_marks_wrap_from_b_back_to_a),
     };
     return test_run_all(cases, TEST_CASE_COUNT(cases));
 }

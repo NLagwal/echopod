@@ -3,12 +3,14 @@
 
 #include <stddef.h>
 
+#include "ab_repeat.h"
 #include "app_internal.h"
 #include "app_screens.h"
 #include "bluetooth_link.h"
 #include "core/deadline.h"
 #include "core/draw_profile.h"
 #include "core/i18n.h"
+#include "core/key_lock.h"
 #include "core/key_tracker.h"
 #include "core/low_battery.h"
 #include "core/power_policy.h"
@@ -122,6 +124,7 @@ static const KeyConfig DAC_KEY_CONFIG = {
 
 typedef struct AppState {
     KeyTracker keys;
+    KeyLock lock;
     bool rocker_swapped[KEY_COUNT];
     uint32_t dac_volume_until_ms;
     ThemeColors colors;
@@ -239,8 +242,9 @@ static Orientation shown_orientation(const Settings *settings)
 static int theme_key(const Settings *settings)
 {
     return (int)shown_orientation(settings) | settings->options[OPTION_ACCENT] << 2 |
-           settings->options[OPTION_HIGHLIGHT] << 5 | settings->options[OPTION_STATUS_BAR] << 7 |
-           settings->options[OPTION_THEME] << 8 | theme_store_revision() << 12;
+           settings->options[OPTION_HIGHLIGHT] << 5 | (int)settings->text_size << 6 |
+           settings->options[OPTION_STATUS_BAR] << 8 | settings->options[OPTION_THEME] << 9 |
+           theme_store_revision() << 13;
 }
 
 static void wear_spacing(ThemeMetrics *metrics, const uint8_t *spacing)
@@ -252,31 +256,28 @@ static void wear_spacing(ThemeMetrics *metrics, const uint8_t *spacing)
     }
 }
 
-static void wear_fonts(ThemeFonts *fonts)
+static void wear_fonts(ThemeFonts *fonts, const ThemeFonts *base)
 {
-    const Font **fields[] = {&fonts->title, &fonts->body, &fonts->small, &fonts->status};
-    const Font *const builtin[THEME_FONT_COUNT] = {
-#define THEME_FONT(id, name, height) DEFAULT_THEME.fonts.name,
-#include "ui/theme_fonts.def"
-#undef THEME_FONT
-    };
-    for (size_t field = 0; field < sizeof fields / sizeof fields[0]; field++) {
-        for (int id = 0; id < THEME_FONT_COUNT; id++) {
-            const Font *worn = theme_store_font((ThemeFontId)id);
-            if (*fields[field] == builtin[id] && worn != NULL) {
-                *fields[field] = worn;
-                break;
-            }
-        }
+    const Font *worn = theme_store_font(THEME_FONT_TITLE);
+    if (fonts->title == base->title && worn != NULL) {
+        fonts->title = worn;
+    }
+    worn = theme_store_font(THEME_FONT_BODY);
+    if (fonts->body == base->body && worn != NULL) {
+        fonts->body = worn;
+    }
+    worn = theme_store_font(THEME_FONT_SMALL);
+    if (fonts->small == base->small && worn != NULL) {
+        fonts->small = worn;
     }
 }
 
-static void wear_theme_file(Theme *theme, Theme *stage)
+static void wear_theme_file(Theme *theme, Theme *stage, const ThemeFonts *base)
 {
     const ThemePackage *package = theme_store_package();
     if (package != NULL) {
-        wear_fonts(&theme->fonts);
-        wear_fonts(&stage->fonts);
+        wear_fonts(&theme->fonts, base);
+        wear_fonts(&stage->fonts, base);
         theme->icons = theme_store_icons();
         theme->wallpaper = theme_store_wallpaper(theme_is_portrait(theme));
         theme->layout = &package->layouts[theme_is_portrait(theme) ? THEME_WALLPAPER_PORTRAIT
@@ -311,13 +312,16 @@ static void apply_orientation(void)
     const ThemePackage *package = theme_store_package();
     app.theme = default_theme_for(portrait);
     app.stage_theme = app.theme;
+    default_theme_set_text_size(&app.theme, settings->text_size);
+    default_theme_set_text_size(&app.stage_theme, settings->text_size);
     default_theme_dress(&app.theme, package, choice, &app.colors);
     default_theme_stage(&app.stage_theme, package, choice, &app.colors);
     if (settings->options[OPTION_STATUS_BAR] == STATUS_BAR_LARGE) {
         default_theme_enlarge_status(&app.theme);
         default_theme_enlarge_status(&app.stage_theme);
     }
-    wear_theme_file(&app.theme, &app.stage_theme);
+    ThemeFonts base_fonts = app.theme.fonts;
+    wear_theme_file(&app.theme, &app.stage_theme, &base_fonts);
     hal_display_set_rotation(rotation_for(orientation));
     frame_diff_init(&app.frame_diff, row_hashes, app.theme.metrics.screen_height);
 }
@@ -354,10 +358,25 @@ static void read_input(void)
     HalKeyTransition transition;
     while (hal_input_next_transition(&transition)) {
         Key key = oriented_key(transition);
-        if (transition.pressed) {
-            key_tracker_key_down(&app.keys, key, transition.time_ms);
-        } else {
-            key_tracker_key_up(&app.keys, key, transition.time_ms);
+        KeyLockVerdict verdict =
+            key_lock_transition(&app.lock, key, transition.pressed, transition.time_ms);
+        switch (verdict) {
+        case KEY_LOCK_PASS:
+            if (transition.pressed) {
+                key_tracker_key_down(&app.keys, key, transition.time_ms);
+            } else {
+                key_tracker_key_up(&app.keys, key, transition.time_ms);
+            }
+            break;
+        case KEY_LOCK_COMBO_STARTED:
+            key_tracker_cancel(&app.keys, KEY_PLAY);
+            key_tracker_cancel(&app.keys, KEY_POWER);
+            break;
+        case KEY_LOCK_REFUSED:
+            toast_show(&app.toast, i18n_text(STR_LOCKED_HINT), transition.time_ms);
+            break;
+        case KEY_LOCK_SWALLOW:
+            break;
         }
     }
 }
@@ -400,6 +419,18 @@ static void set_display(bool on)
     }
 }
 
+static void update_button_lock(uint32_t now_ms)
+{
+    if (!key_lock_update(&app.lock, now_ms)) {
+        return;
+    }
+    toast_show(&app.toast, i18n_text(app.lock.locked ? STR_BUTTONS_LOCKED : STR_BUTTONS_UNLOCKED),
+               now_ms);
+    if (!app.display_on) {
+        power_policy_wake(&app.power, now_ms);
+        set_display(true);
+    }
+}
 static void save_settings(void)
 {
     settings_store_capture(&app.settings, player_status(&app.player));
@@ -648,6 +679,101 @@ static bool neo_volume_key(KeyEvent *event)
 }
 #endif
 
+static bool playback_button(KeyEvent event, PlaybackButton *button)
+{
+    int first;
+    switch (event.key) {
+    case KEY_VOLUME_UP:
+        first = PLAYBACK_VOLUME_UP_TAP;
+        break;
+    case KEY_VOLUME_DOWN:
+        first = PLAYBACK_VOLUME_DOWN_TAP;
+        break;
+    case KEY_PLAY:
+        first = PLAYBACK_PLAY_TAP;
+        break;
+    case KEY_MENU:
+        first = PLAYBACK_MENU_TAP;
+        break;
+    default:
+        return false;
+    }
+    bool held = event.gesture == KEY_GESTURE_LONG_PRESS || event.gesture == KEY_GESTURE_REPEAT;
+    if (!held && event.gesture != KEY_GESTURE_PRESS) {
+        return false;
+    }
+    *button = (PlaybackButton)(first + (held ? 1 : 0));
+    return true;
+}
+static void mapped_navigation(ButtonAction action, uint32_t now_ms)
+{
+    app_wake();
+    if (!app.display_on) {
+        set_display(true);
+    }
+    if (action == BUTTON_ACTION_UP_NEXT && !player_status(&app.player).has_track) {
+        return;
+    }
+    Screen *screen = top_screen();
+    int depth_before = screen_stack_depth(&app.stack);
+    ScreenAction target = action == BUTTON_ACTION_HOME ? screen_action_pop_to_root()
+                          : screen == &app.screens.up_next.screen
+                              ? screen_action_pop()
+                              : screen_action_push(&app.screens.up_next.screen);
+    if (screen_stack_apply(&app.stack, target, now_ms)) {
+        use_screen_key_behaviors();
+        start_slide(screen, depth_before, hal_clock_milliseconds());
+    }
+}
+static void mapped_action(ButtonAction action, uint32_t now_ms)
+{
+    switch (action) {
+    case BUTTON_ACTION_PLAY_PAUSE:
+        player_toggle_pause(&app.player);
+        break;
+    case BUTTON_ACTION_AB_REPEAT:
+        ab_repeat_step(&app.player, &app.toast, now_ms);
+        break;
+    case BUTTON_ACTION_NEXT:
+        player_skip(&app.player, 1);
+        break;
+    case BUTTON_ACTION_PREVIOUS:
+        player_skip(&app.player, -1);
+        break;
+    case BUTTON_ACTION_VOLUME_UP:
+        player_change_volume(&app.player, 1);
+        break;
+    case BUTTON_ACTION_VOLUME_DOWN:
+        player_change_volume(&app.player, -1);
+        break;
+    case BUTTON_ACTION_UP_NEXT:
+    case BUTTON_ACTION_HOME:
+        mapped_navigation(action, now_ms);
+        break;
+    default:
+        break;
+    }
+}
+static bool mapped_playback(KeyEvent event, uint32_t now_ms)
+{
+    PlaybackButton button;
+    if (app.display_on && top_screen() != &app.screens.now_playing.screen) {
+        return false;
+    }
+    if (!playback_button(event, &button)) {
+        return false;
+    }
+    ButtonAction action = settings_button_action(&app.settings.settings, button);
+    if (action == BUTTON_ACTION_DEFAULT) {
+        return false;
+    }
+    if (event.gesture == KEY_GESTURE_REPEAT && action != BUTTON_ACTION_VOLUME_UP &&
+        action != BUTTON_ACTION_VOLUME_DOWN) {
+        return true;
+    }
+    mapped_action(action, now_ms);
+    return true;
+}
 static void dispatch_key_events(uint32_t now_ms)
 {
     KeyEvent event;
@@ -665,10 +791,12 @@ static void dispatch_key_events(uint32_t now_ms)
         PowerKeyOutcome outcome = power_policy_key(&app.power, event, now_ms);
         if (outcome.shutdown) {
             shut_down(GOODBYE_TEXT, true);
-        } else if (outcome.background) {
-            run_background(event);
-        } else if (!outcome.consumed) {
-            dispatch_to_screen(event, now_ms);
+        } else if (!mapped_playback(event, now_ms)) {
+            if (outcome.background) {
+                run_background(event);
+            } else if (!outcome.consumed) {
+                dispatch_to_screen(event, now_ms);
+            }
         }
     }
 }
@@ -972,6 +1100,23 @@ static void draw_notice(void *context, Canvas *canvas)
     screen->draw(screen->context, canvas);
 }
 
+static void apply_safe_start_volume(void)
+{
+    uint8_t volume = player_status(&app.player).volume;
+    uint8_t safe = settings_safe_start_volume(&app.settings.settings, volume);
+    if (safe >= volume) {
+        return;
+    }
+    player_change_volume(&app.player, (int)safe - (int)volume);
+    static char message[48];
+    char level[8];
+    StringBuilder number = string_builder_make(level, sizeof level);
+    string_builder_append_unsigned(&number, safe);
+    const char *arguments[] = {level};
+    StringBuilder builder = string_builder_make(message, sizeof message);
+    i18n_format(&builder, STR_VOLUME_LOWERED, arguments, 1);
+    toast_show(&app.toast, message, app.now_ms);
+}
 static void start_playback(void)
 {
     cover_cache_close(&app.covers);
@@ -979,6 +1124,7 @@ static void start_playback(void)
     player_init(&app.player, &app.library.library);
     settings_store_restore_playback(&app.settings, &app.player, hal_clock_microseconds());
     player_restore(&app.player);
+    apply_safe_start_volume();
     favorites_store_load(&app.favorites, &app.library.library);
     spoken_store_load(&app.spoken, &app.library.library);
     player_set_resume(&app.player, spoken_store_resume(&app.spoken));
@@ -1358,6 +1504,7 @@ int app_choice_step(void)
     hal_bluetooth_service();
     read_input();
     key_tracker_update(&app.keys, now_ms);
+    update_button_lock(now_ms);
     follow_prompt_keys(now_ms);
     Screen *screen = &app.prompt.screen;
     screen->update(screen->context, now_ms);
@@ -1532,6 +1679,7 @@ void app_step(void)
     hal_bluetooth_service();
     read_input();
     key_tracker_update(&app.keys, now_ms);
+    update_button_lock(now_ms);
     if (app.charging) {
         charge_step(now_ms);
         return;
@@ -1587,6 +1735,18 @@ bool app_idle(void)
 bool app_charging(void)
 {
     return app.charging;
+}
+void app_reload_settings_files(void)
+{
+    settings_store_load(&app.settings);
+    theme_store_start(app.settings.settings.options[OPTION_THEME]);
+    apply_orientation();
+    settings_store_apply_hardware(&app.settings.settings);
+    settings_store_restore_playback(&app.settings, &app.player, hal_clock_microseconds());
+    equalizer_store_load(&app.equalizer);
+    (void)equalizer_store_apply(&app.equalizer);
+    favorites_store_load(&app.favorites, &app.library.library);
+    app.frame_stable = false;
 }
 
 void app_show_notice(const char *title, const char *message)

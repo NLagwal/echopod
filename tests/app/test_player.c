@@ -632,9 +632,33 @@ static void play_next_after_an_added_song_was_taken_goes_behind_it(void)
     CHECK_EQUAL(1, started->up_next.count);
 }
 
+static void repeat_marks_a_b_and_clears(void)
+{
+    CHECK_EQUAL(PLAYER_MARK_NO_TRACK, player_repeat_mark(fresh_player()));
+    Player *started = playing(0);
+    fake_hal_audio_set_position(EARLY_IN_TRACK_MS);
+    CHECK_EQUAL(PLAYER_MARK_A, player_repeat_mark(started));
+    CHECK_EQUAL(1, player_status(started).ab_repeat);
+    fake_hal_audio_set_position(LATE_IN_TRACK_MS);
+    CHECK_EQUAL(PLAYER_MARK_B, player_repeat_mark(started));
+    CHECK_EQUAL(2, player_status(started).ab_repeat);
+    CHECK_EQUAL(PLAYER_MARK_CLEARED, player_repeat_mark(started));
+    CHECK_EQUAL(0, player_status(started).ab_repeat);
+}
+static void repeat_refuses_b_before_a(void)
+{
+    Player *started = playing(0);
+    fake_hal_audio_set_position(LATE_IN_TRACK_MS);
+    CHECK_EQUAL(PLAYER_MARK_A, player_repeat_mark(started));
+    fake_hal_audio_set_position(EARLY_IN_TRACK_MS);
+    CHECK_EQUAL(PLAYER_MARK_REFUSED, player_repeat_mark(started));
+    CHECK_EQUAL(1, player_status(started).ab_repeat);
+}
 int main(void)
 {
     static const TestCase cases[] = {
+        TEST_CASE(repeat_marks_a_b_and_clears),
+        TEST_CASE(repeat_refuses_b_before_a),
         TEST_CASE(playing_a_list_starts_the_selected_track),
         TEST_CASE(the_status_carries_the_playing_tracks_format),
         TEST_CASE(the_format_waits_for_the_audio_to_reach_the_track),
