@@ -11,6 +11,9 @@
 #define GLYPH_TABLE_OFFSET 0x2C0000u
 #define GLYPH_TABLE_MAGIC 0x54504745u
 #define NO_SECTOR 0xFFFFFFFFu
+#ifndef ECHO_PACKED_LANGUAGE_COUNT
+#define ECHO_PACKED_LANGUAGE_COUNT LANGUAGE_COUNT
+#endif
 
 enum {
     SECTOR_BYTES = 512,
@@ -18,9 +21,12 @@ enum {
     GLYPH_RAM_BYTES = 0x8800,
     CACHE_WORDS = (GLYPH_RAM_BYTES - 2 * SECTOR_BYTES) / 4,
     MAX_ENTRIES = (SECTOR_BYTES - 8) / 8,
-    FIRST_THEME_ENTRY = FONT_PACK_FACES + LANGUAGE_COUNT,
+    FIRST_THEME_ENTRY = FONT_PACK_FACES + ECHO_PACKED_LANGUAGE_COUNT,
     BUILTIN_THEMES = THEME_COUNT
 };
+
+_Static_assert(ECHO_PACKED_LANGUAGE_COUNT <= LANGUAGE_COUNT,
+               "packed language entries must fit the language setting slots");
 
 static uint32_t table[SECTOR_WORDS] __attribute__((section(".glyph_ram")));
 static uint32_t sector[SECTOR_WORDS] __attribute__((section(".glyph_ram")));

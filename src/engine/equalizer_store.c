@@ -9,7 +9,8 @@
 
 enum {
     PATH_CAPACITY = 72,
-    MISSING_NONE = 0
+    MISSING_NONE = 0,
+    LEGACY_FILE_SIZE = 151
 };
 
 const char EQUALIZER_STORE_PATH[] = "/.echo/equalizer.bin";
@@ -65,7 +66,7 @@ static bool read_choice(uint8_t *bytes, uint32_t *length)
     if (!hal_file_open(&file, EQUALIZER_STORE_PATH)) {
         return false;
     }
-    *length = file.size < EQUALIZER_FILE_SIZE ? file.size : EQUALIZER_FILE_SIZE;
+    *length = file.size < LEGACY_FILE_SIZE ? file.size : LEGACY_FILE_SIZE;
     bool read = *length >= 20 && hal_file_read(file, 0, bytes, *length);
     hal_file_close(&file);
     return read;
@@ -143,14 +144,14 @@ bool equalizer_store_file_curve(const char *name, EqualizerCurve *curve, Equaliz
 
 void equalizer_store_load(EqualizerStore *store)
 {
-    uint8_t bytes[EQUALIZER_FILE_SIZE] = {0};
+    uint8_t bytes[LEGACY_FILE_SIZE] = {0};
     uint32_t length = 0;
     if (!read_choice(bytes, &length) || !equalizer_file_decode(bytes, length, &store->choice)) {
         store->choice = equalizer_file_defaults();
         equalizer_file_encode(&store->choice, bytes);
         length = EQUALIZER_FILE_SIZE;
     }
-    for (uint32_t index = length; index < EQUALIZER_FILE_SIZE; index++) {
+    for (uint32_t index = length; index < LEGACY_FILE_SIZE; index++) {
         bytes[index] = 0;
     }
     remember(store, bytes);

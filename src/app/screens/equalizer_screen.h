@@ -11,7 +11,7 @@
 #include "ui/toast.h"
 
 enum {
-    EQUALIZER_TEXT_CAPACITY = 48,
+    EQUALIZER_TEXT_CAPACITY = 24,
     EQUALIZER_NOTICE_CAPACITY = 48
 };
 
@@ -25,10 +25,8 @@ typedef struct EqualizerEditor {
     Screen screen;
     EqualizerConfig config;
     int band;
-    uint8_t field;
     bool editing;
     bool bypassed;
-    bool parametric;
     char band_text[EQUALIZER_TEXT_CAPACITY];
     char preamp_text[EQUALIZER_TEXT_CAPACITY];
 } EqualizerEditor;

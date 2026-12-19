@@ -288,6 +288,7 @@ if(CMAKE_CROSSCOMPILING)
         PROPERTIES COMPILE_OPTIONS -Os
     )
 endif()
+target_compile_definitions(echo_device PRIVATE ECHO_PACKED_LANGUAGE_COUNT=${ECHO_LANGUAGE_TOTAL})
 target_link_libraries(echo_device PRIVATE ${ECHO_INTERFACE} echo_np_faces echo_device_logic echo_options echo_lto)
 list(TRANSFORM ECHO_OVERLAY_IMPORTS PREPEND "-Wl,--require-defined=" OUTPUT_VARIABLE
     ECHO_OVERLAY_IMPORT_OPTIONS)
