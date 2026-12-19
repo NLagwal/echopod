@@ -117,6 +117,41 @@ static void back_leaves_without_changing_the_mode(void)
     CHECK_EQUAL(POWER_MODE_NORMAL, store.settings.power_mode);
 }
 
+static PowerMode effective_mode;
+
+static Screen *open_modes_with_effective(PowerMode saved, PowerMode effective)
+{
+    fake_hal_reset();
+    store = (SettingsStore){.settings = settings_defaults()};
+    store.settings.power_mode = saved;
+    effective_mode = effective;
+    Screen *screen = power_modes_screen_init(
+        &modes, (PowerModesConfig){
+                    .store = &store, .theme = &DEFAULT_THEME, .effective_mode = &effective_mode});
+    screen->enter(screen->context, START_MS);
+    return screen;
+}
+
+static void confirming_the_automatic_mode_keeps_the_saved_mode(void)
+{
+    open_modes_with_effective(POWER_MODE_NORMAL, POWER_MODE_BATTERY_SAVER);
+    CHECK_EQUAL(POWER_MODE_BATTERY_SAVER, modes.selected);
+    CHECK_EQUAL(SCREEN_ACTION_POP, press(KEY_PLAY).type);
+    CHECK_EQUAL(POWER_MODE_NORMAL, store.settings.power_mode);
+    enter_modes();
+    CHECK_EQUAL(POWER_MODE_NORMAL, modes.selected);
+}
+
+static void choosing_another_mode_while_auto_saver_runs_saves_the_preference(void)
+{
+    open_modes_with_effective(POWER_MODE_MAX_PERFORMANCE, POWER_MODE_BATTERY_SAVER);
+    press(KEY_VOLUME_UP);
+    CHECK_EQUAL(POWER_MODE_NORMAL, modes.selected);
+    CHECK_EQUAL(SCREEN_ACTION_POP, press(KEY_PLAY).type);
+    CHECK_EQUAL(POWER_MODE_NORMAL, store.settings.power_mode);
+    CHECK_EQUAL(POWER_MODE_BATTERY_SAVER, effective_mode);
+}
+
 int main(void)
 {
     static const TestCase cases[] = {
@@ -126,6 +161,8 @@ int main(void)
         TEST_CASE(the_estimates_get_shorter_as_performance_rises),
         TEST_CASE(the_estimates_follow_the_battery_level),
         TEST_CASE(back_leaves_without_changing_the_mode),
+        TEST_CASE(confirming_the_automatic_mode_keeps_the_saved_mode),
+        TEST_CASE(choosing_another_mode_while_auto_saver_runs_saves_the_preference),
     };
     return test_run_all(cases, TEST_CASE_COUNT(cases));
 }

@@ -402,6 +402,7 @@ static void use_screen_key_behaviors(void);
 
 static bool slide_running(void);
 static bool fade_running(void);
+static void use_wanted_clock(void);
 
 static bool playback_changed(const PlayerStatus *first, const PlayerStatus *second)
 {
@@ -424,6 +425,7 @@ static void sync_effective_power_mode(void)
         app.effective_power_mode = wanted;
         app.frame_stable = false;
         app.full_render = true;
+        use_wanted_clock();
     }
 }
 
@@ -545,12 +547,12 @@ static void start_charging(uint32_t now_ms)
     app.auto_battery_saver = false;
     app.sleep_fading = false;
     app.sleep_fade_percent = 100;
-    hal_audio_set_fade(100);
     sync_effective_power_mode();
     if (player_status(&app.player).state == PLAYER_PLAYING) {
         player_toggle_pause(&app.player);
     }
     player_release_output(&app.player);
+    hal_audio_set_fade(100);
     app.charging = true;
     app.charge_battery = hal_power_battery();
     light_charge_screen(now_ms);
@@ -868,10 +870,10 @@ static void start_sleep_fade(uint32_t now_ms)
 static void update_auto_battery_saver(HalBattery battery, uint32_t now_ms)
 {
     bool was = app.auto_battery_saver;
-    if (battery.known) {
-        if (battery.usb_power || battery.charging) {
-            app.auto_battery_saver = false;
-        } else if (battery.percent <= AUTO_SAVER_ENTER_PERCENT) {
+    if (battery.usb_power || battery.charging) {
+        app.auto_battery_saver = false;
+    } else if (battery.known) {
+        if (battery.percent <= AUTO_SAVER_ENTER_PERCENT) {
             app.auto_battery_saver = true;
         } else if (battery.percent >= AUTO_SAVER_EXIT_PERCENT) {
             app.auto_battery_saver = false;
@@ -938,6 +940,9 @@ static void keep_awake_while_busy(uint32_t now_ms)
 
 static void update_power(uint32_t now_ms)
 {
+    if (app.charging) {
+        return;
+    }
     if (!app.saying_goodbye && battery_empty(now_ms)) {
         shut_down(i18n_text(STR_BOOT_BATTERY_LOW), false);
         return;
@@ -945,7 +950,9 @@ static void update_power(uint32_t now_ms)
     if (app.sleep_fading) {
         uint32_t elapsed = now_ms - app.sleep_fade_start_ms;
         if (elapsed >= SLEEP_FADE_MS) {
-            reset_sleep_fade();
+            app.sleep_fading = false;
+            app.sleep_fade_percent = 0;
+            hal_audio_set_fade(0);
             shut_down(GOODBYE_TEXT, false);
             return;
         }
@@ -956,8 +963,10 @@ static void update_power(uint32_t now_ms)
         }
         return;
     }
-    if (!app.saying_goodbye && app.power.sleep_timer_active &&
-        deadline_reached(now_ms, app.power.sleep_deadline_ms)) {
+    if (app.saying_goodbye) {
+        return;
+    }
+    if (app.power.sleep_timer_active && deadline_reached(now_ms, app.power.sleep_deadline_ms)) {
         start_sleep_fade(now_ms);
         return;
     }

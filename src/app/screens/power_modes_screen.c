@@ -128,7 +128,7 @@ static void draw(void *context, Canvas *canvas)
 static void choose_mode(PowerModesScreen *screen)
 {
     PowerMode mode = (PowerMode)screen->selected;
-    if (screen->config.store->settings.power_mode == mode) {
+    if (screen->config.store->settings.power_mode == mode || active_mode(screen) == mode) {
         return;
     }
     screen->config.store->settings.power_mode = mode;
@@ -175,7 +175,7 @@ static void enter(void *context, uint32_t now_ms)
 Screen *power_modes_screen_init(PowerModesScreen *screen, PowerModesConfig config)
 {
     screen->config = config;
-    screen->selected = (int)config.store->settings.power_mode;
+    screen->selected = (int)active_mode(screen);
     screen->now_ms = 0;
     screen->screen = (Screen){
         .title = i18n_text(STR_POWER_MODES_TITLE),

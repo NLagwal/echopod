@@ -1887,6 +1887,77 @@ static void automatic_battery_saver_follows_the_charge_level(void)
     CHECK_EQUAL(POWER_MODE_NORMAL, app_effective_power_mode());
 }
 
+static void start_app_with_power_mode(PowerMode mode)
+{
+    static uint8_t bytes[SETTINGS_FILE_SIZE];
+    Settings settings = settings_defaults();
+    settings.power_mode = mode;
+    settings_encode(&settings, bytes);
+    uint32_t size = 0;
+    uint32_t covers_size = 0;
+    const uint8_t *library = fixture_bytes(&size);
+    const uint8_t *covers = fixture_covers_bytes(&covers_size);
+    fake_hal_reset();
+    fake_hal_add_file("/.echo/library.db", library, size);
+    fake_hal_add_file("/.echo/covers.bin", covers, covers_size);
+    fake_hal_add_file("/.echo/settings.bin", bytes, sizeof bytes);
+    now_ms = START_MS;
+    fake_hal_set_milliseconds(now_ms);
+    launch();
+}
+
+static void automatic_battery_saver_releases_on_usb_and_updates_the_clock(void)
+{
+    start_app_with_power_mode(POWER_MODE_MAX_PERFORMANCE);
+    CHECK_EQUAL(200, hal_system_clock_mhz());
+    CHECK(!fake_hal_slow_clock_allowed());
+    fake_hal_set_battery((HalBattery){.known = true, .percent = 10, .millivolts = 3600});
+    wait_ms(300);
+    CHECK_EQUAL(POWER_MODE_BATTERY_SAVER, app_effective_power_mode());
+    CHECK(fake_hal_slow_clock_allowed());
+    CHECK_EQUAL(96, hal_system_clock_mhz());
+    fake_hal_set_battery((HalBattery){.known = false, .usb_power = true});
+    wait_ms(300);
+    CHECK_EQUAL(POWER_MODE_MAX_PERFORMANCE, app_effective_power_mode());
+    CHECK(!fake_hal_slow_clock_allowed());
+    CHECK_EQUAL(200, hal_system_clock_mhz());
+}
+
+static void the_sleep_fade_stays_silent_until_the_battery_powers_off(void)
+{
+    start_app_with_library();
+    play_first_album_track();
+    hold_back();
+    fake_hal_set_battery((HalBattery){.known = true, .percent = 80, .millivolts = 3900});
+    open_top_setting(SETTINGS_SLEEP_INDEX);
+    move_down(1);
+    tap(KEY_PLAY);
+    wait_ms(FIFTEEN_MINUTES_MS - 1000);
+    wait_ms(1000);
+    wait_ms(2500);
+    CHECK_EQUAL(50, fake_hal_audio_fade());
+    wait_ms(2500);
+    CHECK_EQUAL(0, fake_hal_audio_fade());
+    CHECK_EQUAL(1, fake_hal_power_off_count());
+}
+
+static void a_sleep_timer_firing_during_goodbye_does_not_restart_it(void)
+{
+    start_app_with_library();
+    play_first_album_track();
+    hold_back();
+    fake_hal_set_battery((HalBattery){.known = true, .percent = 80, .millivolts = 3900});
+    open_top_setting(SETTINGS_SLEEP_INDEX);
+    move_down(1);
+    tap(KEY_PLAY);
+    wait_ms(FIFTEEN_MINUTES_MS - 2500);
+    hold_power();
+    wait_ms(600);
+    CHECK_EQUAL(0, fake_hal_power_off_count());
+    wait_ms(500);
+    CHECK_EQUAL(1, fake_hal_power_off_count());
+}
+
 static void an_empty_battery_on_usb_power_keeps_playing(void)
 {
     start_app_with_library();
@@ -4455,6 +4526,9 @@ int main(void)
         TEST_CASE(an_empty_battery_saves_and_turns_the_player_off),
         TEST_CASE(an_empty_battery_on_usb_power_keeps_playing),
         TEST_CASE(automatic_battery_saver_follows_the_charge_level),
+        TEST_CASE(automatic_battery_saver_releases_on_usb_and_updates_the_clock),
+        TEST_CASE(the_sleep_fade_stays_silent_until_the_battery_powers_off),
+        TEST_CASE(a_sleep_timer_firing_during_goodbye_does_not_restart_it),
         TEST_CASE(switching_off_on_usb_power_shows_the_charge_screen),
         TEST_CASE(the_charge_screen_goes_dark_and_a_key_lights_it),
         TEST_CASE(holding_power_on_the_charge_screen_turns_the_player_on),
