@@ -59,7 +59,7 @@ static const uint8_t MAGIC[MAGIC_SIZE] = {'E', 'M', 'S', 'T'};
 static const uint16_t TIMEOUT_SECONDS[SCREEN_TIMEOUT_OPTION_COUNT] = {10, 20, 30, 60, 120, 300, 0};
 static const uint8_t SLEEP_MINUTES[SLEEP_TIMER_OPTION_COUNT] = {0, 15, 30, 45, 60, 90, 120};
 static const uint8_t AUTO_OFF_MINUTES[AUTO_OFF_OPTION_COUNT] = {0, 1, 5, 10};
-static const uint8_t ANIMATION_PERCENT[ANIMATION_SPEED_COUNT] = {100, 150, 60};
+static const uint8_t ANIMATION_PERCENT[ANIMATION_SPEED_COUNT] = {100, 150, 60, 0};
 const uint8_t SETTINGS_TRANSITION_TENTHS[TRANSITION_LENGTH_OPTION_COUNT] = {5,  10, 15, 20,
                                                                             30, 40, 60};
 static const uint8_t OPTION_COUNTS[SETTINGS_OPTION_COUNT] = {
@@ -159,8 +159,16 @@ uint32_t settings_auto_off_ms(const Settings *settings)
 uint32_t settings_animation_ms(const uint8_t *options, uint32_t normal_ms)
 {
     uint8_t speed = options != NULL ? options[OPTION_ANIMATION_SPEED] : ANIMATION_NORMAL;
-    uint32_t percent = speed < ANIMATION_SPEED_COUNT ? ANIMATION_PERCENT[speed] : 100;
-    return normal_ms * percent / 100;
+    if (speed >= ANIMATION_SPEED_COUNT) {
+        return normal_ms;
+    }
+    return normal_ms * ANIMATION_PERCENT[speed] / 100;
+}
+
+bool settings_animations_on(const uint8_t *options)
+{
+    uint8_t speed = options != NULL ? options[OPTION_ANIMATION_SPEED] : ANIMATION_NORMAL;
+    return speed >= ANIMATION_SPEED_COUNT || speed != ANIMATION_OFF;
 }
 uint8_t settings_transition_tenths(const Settings *settings)
 {

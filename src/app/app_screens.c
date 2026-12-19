@@ -292,6 +292,7 @@ static void build_home(AppScreens *screens, AppScreensContext context)
         screens->home_items[index].shown_context = &MENU_ROWS[index];
     }
     home_art_init(&screens->home_art, context.covers, context.store, context.player, theme);
+    screens->home_art.options = context.settings->settings.options;
     screens->home_art.notice = hal_storage_card_ready() ? NULL : i18n_text(STR_MENU_NO_CARD);
     screens->home_scene = (MenuScene){home_scene_update, home_scene_draw, screens, false};
     MenuConfig home = {.title = "EchoPod",
@@ -328,7 +329,8 @@ ECHO_STARTUP_CODE Screen *app_screens_init(AppScreens *screens, AppScreensContex
                                     .options = context.settings->settings.options};
     EqualizerConfig equalizer = {
         .store = context.equalizer, .toast = context.toast, .theme = theme};
-    now_playing.equalizer = equalizer_screen_init(&screens->equalizer, equalizer);
+    equalizer_screen_init(&screens->equalizer, equalizer);
+    now_playing.equalizer = &screens->equalizer;
     message_screen_init(&screens->no_library, no_library);
     now_playing_screen_init(&screens->now_playing, now_playing);
     build_music(screens, context);

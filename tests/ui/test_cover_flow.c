@@ -128,6 +128,12 @@ static void the_position_also_moves_back(void)
     CHECK(next < 2 * ONE && next >= 0);
 }
 
+static void zero_time_constant_snaps_to_target(void)
+{
+    CHECK_EQUAL(4 * ONE, cover_flow_approach(ONE, 4 * ONE, FRAME_MS, 0));
+    CHECK_EQUAL(0, cover_flow_approach(4 * ONE, 0, FRAME_MS, 0));
+}
+
 static void no_time_means_no_movement(void)
 {
     CHECK_EQUAL(ONE, cover_flow_approach(ONE, 4 * ONE, 0, TIME_CONSTANT_MS));
@@ -255,6 +261,7 @@ int main(void)
         TEST_CASE(a_cover_on_its_way_shrinks_smoothly),
         TEST_CASE(the_position_never_overshoots_and_arrives),
         TEST_CASE(the_position_also_moves_back),
+        TEST_CASE(zero_time_constant_snaps_to_target),
         TEST_CASE(no_time_means_no_movement),
         TEST_CASE(one_long_frame_moves_as_far_as_two_short_ones),
         TEST_CASE(a_slow_frame_does_not_jump_straight_to_the_target),

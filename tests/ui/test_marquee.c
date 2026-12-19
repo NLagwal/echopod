@@ -121,6 +121,19 @@ static void a_paced_frame_is_forgotten_when_the_next_frame_starts(void)
     CHECK_EQUAL(0u, marquee_frame_wait_ms());
 }
 
+static void disabled_marquee_does_not_scroll_or_request_frames(void)
+{
+    marquee_set_enabled(false);
+    marquee_frame_start();
+    CHECK_EQUAL(0, marquee_offset(TIMING, LONG_TEXT, VIEW, PAUSE_MS + 1000));
+    marquee_frame_pace(60);
+    marquee_offset(TIMING, LONG_TEXT, VIEW, PAUSE_MS + 10);
+    CHECK_EQUAL(0u, marquee_frame_wait_ms());
+    CHECK(!marquee_frame_paced());
+    marquee_set_enabled(true);
+    CHECK(30 == marquee_offset(TIMING, LONG_TEXT, VIEW, PAUSE_MS + 1000));
+}
+
 int main(void)
 {
     static const TestCase cases[] = {
@@ -136,6 +149,7 @@ int main(void)
         TEST_CASE(a_request_keeps_the_soonest_wait),
         TEST_CASE(a_request_shares_the_minimum_with_a_scrolling_line),
         TEST_CASE(a_paced_frame_is_forgotten_when_the_next_frame_starts),
+        TEST_CASE(disabled_marquee_does_not_scroll_or_request_frames),
     };
     return test_run_all(cases, TEST_CASE_COUNT(cases));
 }

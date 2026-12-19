@@ -142,6 +142,9 @@ static uint32_t approach_fraction(uint32_t elapsed_ms, uint32_t time_constant_ms
 int32_t cover_flow_approach(int32_t position, int32_t target, uint32_t elapsed_ms,
                             uint32_t time_constant_ms)
 {
+    if (time_constant_ms == 0) {
+        return target;
+    }
     int32_t difference = target - position;
     int32_t distance = abs_of(difference);
     uint32_t fraction = approach_fraction(elapsed_ms, time_constant_ms);

@@ -16,3 +16,4 @@ void marquee_frame_pace(uint32_t wait_ms);
 bool marquee_frame_paced(void);
 void marquee_frame_start(void);
 uint32_t marquee_frame_wait_ms(void);
+void marquee_set_enabled(bool enabled);

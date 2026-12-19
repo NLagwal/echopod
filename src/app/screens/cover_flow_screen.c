@@ -695,7 +695,9 @@ static void update(void *context, uint32_t now_ms)
     uint32_t time_constant_ms =
         settings_animation_ms(flow->config.options, COVER_FLOW_TIME_CONSTANT_MS);
     flow->position =
-        cover_flow_approach(flow->position, target, now_ms - flow->last_ms, time_constant_ms);
+        time_constant_ms == 0
+            ? target
+            : cover_flow_approach(flow->position, target, now_ms - flow->last_ms, time_constant_ms);
     flow->last_ms = now_ms;
     flow->now_ms = now_ms;
     fill_tiles(flow);

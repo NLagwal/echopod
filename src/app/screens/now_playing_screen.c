@@ -385,7 +385,7 @@ static ScreenAction run_command(NowPlayingScreen *now_playing, NowPlayingCommand
                                                    : screen_action_none();
     case NOW_PLAYING_EQUALIZER:
         return now_playing->config.equalizer != NULL
-                   ? screen_action_push(now_playing->config.equalizer)
+                   ? equalizer_screen_open(now_playing->config.equalizer)
                    : screen_action_none();
     case NOW_PLAYING_HOME:
         now_playing->scrubbing = false;
@@ -1120,11 +1120,12 @@ static void face_texts(const NowPlayingScreen *now_playing, NowPlayingFrame *fra
 
 static void frame_state(const NowPlayingScreen *now_playing, NowPlayingFrame *frame)
 {
-    frame->now_ms = now_playing->now_ms;
-    frame->text_ms = now_playing->text_changed_ms;
-    frame->lyric_ms = now_playing->lyrics.current_ms;
+    bool animated = settings_animations_on(now_playing->config.options);
+    frame->now_ms = animated ? now_playing->now_ms : 0;
+    frame->text_ms = animated ? now_playing->text_changed_ms : 0;
+    frame->lyric_ms = animated ? now_playing->lyrics.current_ms : 0;
     frame->shown_ms = shown_position(now_playing);
-    frame->tick = now_playing->status.position_ms / NP_FACE_TICK_MS;
+    frame->tick = animated ? now_playing->status.position_ms / NP_FACE_TICK_MS : 0;
     frame->feedback = badge_of(now_playing);
     frame->playing = now_playing->status.state == PLAYER_PLAYING;
     frame->scrubbing = now_playing->scrubbing;

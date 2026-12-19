@@ -1,6 +1,7 @@
 #include "home_art.h"
 
 #include "gfx/image.h"
+#include "settings/settings.h"
 #include "ui/label.h"
 
 enum {
@@ -96,7 +97,7 @@ void home_art_update(void *context, uint32_t now_ms)
         forget_album(art);
     } else if (playing_album(art, &album)) {
         follow_playing(art, album);
-    } else if (art->covers->available) {
+    } else if (art->covers->available && settings_animations_on(art->options)) {
         cycle(art, count, now_ms);
     }
     art->has_album = art->chosen;

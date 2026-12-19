@@ -8,6 +8,12 @@ enum {
 
 static uint32_t frame_wait_ms;
 static bool frame_paced;
+static bool marquee_disabled;
+
+void marquee_set_enabled(bool enabled)
+{
+    marquee_disabled = !enabled;
+}
 
 static bool scrolls(MarqueeTiming timing, int text_width, int view_width)
 {
@@ -31,7 +37,7 @@ static uint32_t pixels_after(MarqueeTiming timing, uint32_t phase_ms)
 
 uint32_t marquee_wait_ms(MarqueeTiming timing, int text_width, int view_width, uint32_t elapsed_ms)
 {
-    if (!scrolls(timing, text_width, view_width)) {
+    if (marquee_disabled || !scrolls(timing, text_width, view_width)) {
         return 0;
     }
     uint32_t cycle = cycle_ms(timing, text_width);
@@ -44,6 +50,9 @@ uint32_t marquee_wait_ms(MarqueeTiming timing, int text_width, int view_width, u
 
 void marquee_frame_request(uint32_t wait_ms)
 {
+    if (marquee_disabled) {
+        return;
+    }
     if (frame_wait_ms == 0 || wait_ms < frame_wait_ms) {
         frame_wait_ms = wait_ms;
     }
@@ -51,7 +60,7 @@ void marquee_frame_request(uint32_t wait_ms)
 
 int marquee_offset(MarqueeTiming timing, int text_width, int view_width, uint32_t elapsed_ms)
 {
-    if (!scrolls(timing, text_width, view_width)) {
+    if (marquee_disabled || !scrolls(timing, text_width, view_width)) {
         return 0;
     }
     marquee_frame_request(marquee_wait_ms(timing, text_width, view_width, elapsed_ms));
@@ -60,6 +69,9 @@ int marquee_offset(MarqueeTiming timing, int text_width, int view_width, uint32_
 
 void marquee_frame_pace(uint32_t wait_ms)
 {
+    if (marquee_disabled) {
+        return;
+    }
     marquee_frame_request(wait_ms);
     frame_paced = true;
 }

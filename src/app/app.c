@@ -54,12 +54,16 @@
 enum {
     STRIP_HEIGHT = 34,
     NOTICE_STRIP_HEIGHT = 6,
-    SEND_ROWS = 4,
+    SEND_ROWS = STRIP_HEIGHT,
     RESCAN_PROGRESS_MS = 250,
     BATTERY_CHECK_MS = 250,
     CHARGE_LIT_MS = 5000,
     IDLE_RENDER_MS = 100,
-    MARQUEE_STEP_LIMIT_MS = 50,
+    ACTIVITY_RENDER_MS = 700,
+    NOW_PLAYING_ACTIVITY_MS = 1700,
+    ANIMATION_FRAME_MS = 33,
+    NOW_PLAYING_REFRESH_MS = 500,
+    BATTERY_REFRESH_MS = 30000,
     NUMBER_CAPACITY = 12,
     PROGRESS_TEXT_CAPACITY = 64,
     MESSAGE_TEXT_CAPACITY = 64,
@@ -152,6 +156,10 @@ typedef struct AppState {
     bool light_after_frame;
     bool frame_changed;
     bool frame_stable;
+    bool render_scheduled;
+    bool seen_status_valid;
+    PlayerStatus seen_status;
+    uint32_t activity_until_ms;
     bool key_activity;
     bool idle;
     uint32_t idle_render_ms;
@@ -184,7 +192,8 @@ static AppState app;
 
 static const FadeTiming SPLASH_TIMING = {.fade_ms = 300, .hold_ms = 200, .rising = true};
 static const uint32_t SCREEN_ON_CLOCK_MHZ = 200;
-static const uint32_t IDLE_CLOCK_MHZ = 96;
+static const uint32_t SCREEN_IDLE_CLOCK_MHZ = 96;
+static const uint32_t IDLE_CLOCK_MHZ = 24;
 static const FadeTiming GOODBYE_TIMING = {.fade_ms = 600, .hold_ms = 400, .rising = false};
 static const char SPLASH_TEXT[] = "EchoPod";
 static const char GOODBYE_TEXT[] = "Goodbye";
@@ -374,13 +383,38 @@ static void read_input(void)
 
 static void use_screen_key_behaviors(void);
 
+static bool slide_running(void);
+static bool fade_running(void);
+
+static bool playback_changed(const PlayerStatus *first, const PlayerStatus *second)
+{
+    return first->state != second->state || first->has_track != second->has_track ||
+           first->track != second->track || first->duration_ms != second->duration_ms ||
+           first->volume != second->volume || first->shuffle != second->shuffle ||
+           first->repeat != second->repeat || first->place.number != second->place.number ||
+           first->place.total != second->place.total || first->spoken != second->spoken ||
+           first->chapters != second->chapters || first->chapter != second->chapter ||
+           first->ab_repeat != second->ab_repeat || first->format.codec != second->format.codec ||
+           first->format.sample_rate != second->format.sample_rate ||
+           first->format.bits_per_sample != second->format.bits_per_sample;
+}
+
 static void use_wanted_clock(void)
 {
-    hal_audio_allow_slow_clock(!app.display_on);
+    if (app.stack.depth > 0 && top_screen() == &app.screens.diagnostics.screen) {
+        return;
+    }
+    uint32_t now_ms = hal_clock_milliseconds();
+    bool active =
+        app.display_on && (app.key_activity || (int32_t)(app.activity_until_ms - now_ms) > 0 ||
+                           slide_running() || fade_running());
+    hal_audio_allow_slow_clock(!app.display_on || !active);
     if (!hal_audio_status().idle) {
         return;
     }
-    uint32_t wanted = app.display_on ? SCREEN_ON_CLOCK_MHZ : IDLE_CLOCK_MHZ;
+    uint32_t wanted = !app.display_on ? IDLE_CLOCK_MHZ
+                      : active        ? SCREEN_ON_CLOCK_MHZ
+                                      : SCREEN_IDLE_CLOCK_MHZ;
     if (hal_system_clock_mhz() != wanted) {
         hal_system_set_clock_mhz(wanted);
     }
@@ -398,6 +432,9 @@ static void set_display(bool on)
 {
     app.display_on = on;
     app.light_after_frame = on;
+    if (on) {
+        app.activity_until_ms = hal_clock_milliseconds() + ACTIVITY_RENDER_MS;
+    }
     app.frame_stable = false;
     if (on) {
         frame_diff_forget(&app.frame_diff);
@@ -505,7 +542,7 @@ static void shut_down(const char *text, bool shown)
         power_policy_wake(&app.power, app.now_ms);
         set_display(true);
     }
-    if (!app.display_on) {
+    if (!app.display_on || !settings_animations_on(app.settings.settings.options)) {
         finish_shut_down();
         return;
     }
@@ -574,10 +611,15 @@ static void start_slide(Screen *leaving, int depth_before, uint32_t now_ms)
     if (top_screen() == leaving) {
         return;
     }
-    bool deeper = screen_stack_depth(&app.stack) > depth_before;
+    uint32_t duration = settings_animation_ms(app.settings.settings.options, SLIDE_DURATION_MS);
     app.leaving = leaving;
-    slide_start(&app.slide, now_ms, deeper ? SLIDE_FORWARD : SLIDE_BACK,
-                settings_animation_ms(app.settings.settings.options, SLIDE_DURATION_MS));
+    app.frame_stable = false;
+    if (duration == 0) {
+        app.slide.active = false;
+        return;
+    }
+    bool deeper = screen_stack_depth(&app.stack) > depth_before;
+    slide_start(&app.slide, now_ms, deeper ? SLIDE_FORWARD : SLIDE_BACK, duration);
 }
 
 static bool slide_running(void)
@@ -1014,8 +1056,19 @@ static void render(FrameDrawer drawer, bool drawer_paints_everything, int strip_
     hal_display_present();
 }
 
+static void schedule_render(uint32_t at_ms)
+{
+    if (!app.render_scheduled || (int32_t)(at_ms - app.idle_render_ms) < 0) {
+        app.idle_render_ms = at_ms;
+        app.render_scheduled = true;
+    }
+}
+
 static void render_frame(void)
 {
+    uint32_t now_ms = hal_clock_milliseconds();
+    bool animations = settings_animations_on(app.settings.settings.options);
+    marquee_set_enabled(animations);
     uint32_t started_us = hal_clock_microseconds();
     app.send_us = 0;
     app.frame_changed = false;
@@ -1027,14 +1080,46 @@ static void render_frame(void)
     frame_stats_record(&app.send_stats, app.send_us);
     frame_stats_record(&app.draw_stats, render_us - app.send_us);
     draw_profile_finish_frame();
-    uint32_t marquee_wait_ms = marquee_frame_wait_ms();
-    bool scrolling = marquee_wait_ms > 0 && marquee_wait_ms <= MARQUEE_STEP_LIMIT_MS;
-    app.frame_stable = !app.frame_changed || marquee_frame_paced() || scrolling;
-    app.idle_render_ms = hal_clock_milliseconds() + IDLE_RENDER_MS;
-    if (marquee_wait_ms > 0 &&
-        !deadline_reached(app.now_ms + marquee_wait_ms, app.idle_render_ms)) {
-        app.idle_render_ms = app.now_ms + marquee_wait_ms;
+    if (app.key_activity) {
+        uint32_t hold = top_screen() == &app.screens.now_playing.screen ? NOW_PLAYING_ACTIVITY_MS
+                                                                        : ACTIVITY_RENDER_MS;
+        app.activity_until_ms = now_ms + hold;
     }
+    app.render_scheduled = false;
+    app.frame_stable = true;
+    if (slide_running() || fade_running()) {
+        schedule_render(now_ms + ANIMATION_FRAME_MS);
+    } else if (animations && app.frame_changed && top_screen() == &app.screens.cover_flow.screen) {
+        schedule_render(now_ms + ANIMATION_FRAME_MS);
+    }
+    uint32_t marquee_wait_ms = marquee_frame_wait_ms();
+    if (marquee_wait_ms > 0) {
+        schedule_render(now_ms + marquee_wait_ms);
+    }
+    if (app.toast.visible) {
+        schedule_render(app.toast.until_ms);
+    }
+    if ((int32_t)(app.activity_until_ms - now_ms) > 0) {
+        schedule_render(now_ms + IDLE_RENDER_MS);
+    }
+    if (top_screen() == &app.screens.now_playing.screen) {
+        PlayerStatus status = player_status(&app.player);
+        if (status.state == PLAYER_PLAYING && status.has_track) {
+            uint32_t wait = NOW_PLAYING_REFRESH_MS - status.position_ms % NOW_PLAYING_REFRESH_MS;
+            schedule_render(now_ms + (wait < 50 ? 50 : wait));
+        }
+    }
+    if (animations && top_screen() == &app.screens.home.screen) {
+        if (app.screens.home_art.searching) {
+            schedule_render(now_ms + IDLE_RENDER_MS);
+        } else if (app.screens.home_art.next_change_ms != 0) {
+            schedule_render(app.screens.home_art.next_change_ms);
+        }
+    }
+    if (top_screen() == &app.screens.test_pattern.screen) {
+        schedule_render(now_ms + IDLE_RENDER_MS);
+    }
+    schedule_render(now_ms + BATTERY_REFRESH_MS);
 }
 
 static void flush_save(void)
@@ -1049,8 +1134,8 @@ static void flush_save(void)
 static bool frame_needed(uint32_t now_ms)
 {
     bool busy = app.key_activity || app.options.show_frame_time || app.light_after_frame ||
-                fade_running() || slide_running();
-    return busy || !app.frame_stable || deadline_reached(now_ms, app.idle_render_ms);
+                !app.frame_stable;
+    return busy || (app.render_scheduled && deadline_reached(now_ms, app.idle_render_ms));
 }
 
 static void draw_notice(void *context, Canvas *canvas)
@@ -1165,6 +1250,7 @@ ECHO_STARTUP_CODE static void start_up(void)
     frame_stats_reset(&app.send_stats);
     draw_profile_use_clock(hal_clock_microseconds);
     app.options = (AppOptions){.show_frame_time = false, .ignore_power_taps = false};
+    app.stack.depth = 0;
     app.toast = (Toast){.visible = false};
     app.powered_off = false;
     app.charging = false;
@@ -1440,6 +1526,7 @@ static void follow_prompt_keys(uint32_t now_ms)
     KeyEvent event;
     Screen *screen = &app.prompt.screen;
     while (app.prompt_result < 0 && key_tracker_next_event(&app.keys, &event)) {
+        app.key_activity = true;
         ScreenAction action = screen->handle_key(screen->context, event, now_ms);
         bool dismissed =
             action.type == SCREEN_ACTION_POP || action.type == SCREEN_ACTION_POP_TO_ROOT;
@@ -1453,15 +1540,23 @@ int app_choice_step(void)
 {
     uint32_t now_ms = hal_clock_milliseconds();
     app.now_ms = now_ms;
+    app.idle = false;
     hal_audio_service();
     read_input();
     key_tracker_update(&app.keys, now_ms);
     update_button_lock(now_ms);
     follow_prompt_keys(now_ms);
-    Screen *screen = &app.prompt.screen;
-    screen->update(screen->context, now_ms);
-    render((FrameDrawer){.draw = draw_prompt, .context = screen}, false, STRIP_HEIGHT);
-    light_after_first_frame();
+    bool draw = app.display_on && (app.light_after_frame || app.key_activity || !app.frame_stable);
+    if (draw) {
+        Screen *screen = &app.prompt.screen;
+        screen->update(screen->context, now_ms);
+        render((FrameDrawer){.draw = draw_prompt, .context = screen}, false, STRIP_HEIGHT);
+        light_after_first_frame();
+        app.frame_stable = true;
+    } else {
+        app.idle = app.display_on;
+    }
+    app.key_activity = false;
     return app.prompt_result;
 }
 
@@ -1499,6 +1594,7 @@ static void follow_charge_keys(uint32_t now_ms)
 {
     KeyEvent event;
     while (app.charging && key_tracker_next_event(&app.keys, &event)) {
+        app.key_activity = true;
         if (event.key == KEY_POWER && event.gesture == KEY_GESTURE_LONG_PRESS) {
             stop_charging(now_ms);
         } else {
@@ -1516,7 +1612,13 @@ static void charge_step(uint32_t now_ms)
     }
     if (deadline_reached(now_ms, app.battery_check_ms)) {
         app.battery_check_ms = now_ms + BATTERY_CHECK_MS;
+        HalBattery previous = app.charge_battery;
         app.charge_battery = hal_power_battery();
+        if (app.charge_battery.known != previous.known ||
+            app.charge_battery.percent != previous.percent ||
+            app.charge_battery.charging != previous.charging) {
+            app.frame_stable = false;
+        }
         if (!app.charge_battery.usb_power) {
             app.charging = false;
             power_off_now();
@@ -1526,11 +1628,15 @@ static void charge_step(uint32_t now_ms)
     if (app.display_on && deadline_reached(now_ms, app.charge_lit_until_ms)) {
         set_display(false);
     }
+    use_wanted_clock();
     if (app.display_on) {
-        render((FrameDrawer){.draw = draw_charge, .context = NULL}, true, STRIP_HEIGHT);
-        light_after_first_frame();
-    } else {
-        use_wanted_clock();
+        bool draw = app.light_after_frame || app.key_activity || !app.frame_stable;
+        if (draw) {
+            render((FrameDrawer){.draw = draw_charge, .context = NULL}, true, STRIP_HEIGHT);
+            light_after_first_frame();
+            app.frame_stable = true;
+        }
+        app.idle = !draw;
     }
 }
 
@@ -1541,6 +1647,7 @@ void app_step(void)
     }
     if (app.start_refused) {
         switch_off_after_refusal();
+        app.idle = app.display_on;
         return;
     }
     app.idle = false;
@@ -1570,6 +1677,7 @@ void app_step(void)
     update_button_lock(now_ms);
     if (app.charging) {
         charge_step(now_ms);
+        app.key_activity = false;
         return;
     }
     if (fade_running()) {
@@ -1585,6 +1693,12 @@ void app_step(void)
         clock_store_step(&app.clock, now_ms);
         player_update(&app.player, now_ms);
         PlayerStatus status = player_status(&app.player);
+        if (!app.seen_status_valid || playback_changed(&app.seen_status, &status)) {
+            app.seen_status = status;
+            app.seen_status_valid = true;
+            app.frame_stable = false;
+        }
+        use_wanted_clock();
         spoken_store_follow(&app.spoken, status, now_ms);
         follow_history(&status, now_ms);
         explain_refusals(now_ms);
@@ -1597,11 +1711,11 @@ void app_step(void)
         use_wanted_clock();
     }
     toast_update(&app.toast, now_ms);
-    if (app.display_on) {
+    bool draw = app.display_on && frame_needed(now_ms);
+    if (draw) {
+        uint32_t update_started_us = hal_clock_microseconds();
         update_screen(now_ms);
-    }
-    frame_stats_record(&app.update_stats, hal_clock_microseconds() - started_us);
-    if (app.display_on && frame_needed(now_ms)) {
+        frame_stats_record(&app.update_stats, hal_clock_microseconds() - update_started_us);
         app.now_ms = hal_clock_milliseconds();
         render_frame();
         light_after_first_frame();
@@ -1653,7 +1767,12 @@ void app_show_notice(const char *title, const char *message)
 void app_show_splash(void)
 {
     app.now_ms = hal_clock_milliseconds();
-    fade_start(&app.splash, app.now_ms, SPLASH_TIMING);
+    if (settings_animations_on(app.settings.settings.options)) {
+        fade_start(&app.splash, app.now_ms, SPLASH_TIMING);
+    } else {
+        app.splash = (Fade){.active = false};
+    }
+    app.frame_stable = false;
 }
 
 void app_wake(void)

@@ -118,6 +118,7 @@ typedef enum AnimationSpeed {
     ANIMATION_NORMAL,
     ANIMATION_SLOWER,
     ANIMATION_FASTER,
+    ANIMATION_OFF,
     ANIMATION_SPEED_COUNT
 } AnimationSpeed;
 
@@ -290,6 +291,7 @@ uint32_t settings_auto_off_option_minutes(int option);
 uint32_t settings_auto_off_ms(const Settings *settings);
 uint16_t settings_option_count(SettingOption option);
 uint32_t settings_animation_ms(const uint8_t *options, uint32_t normal_ms);
+bool settings_animations_on(const uint8_t *options);
 uint8_t settings_safe_start_volume(const Settings *settings, uint8_t volume);
 uint8_t settings_transition_tenths(const Settings *settings);
 bool settings_menu_row_hidden(const uint8_t *options, int row);

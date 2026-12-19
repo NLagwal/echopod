@@ -451,7 +451,7 @@ static void the_new_options_default_to_their_first_choice(void)
     CHECK_EQUAL(USB_PROMPT_ON, settings.options[OPTION_USB_PROMPT]);
     CHECK_EQUAL(LISTEN_HISTORY_ON, settings.options[OPTION_LISTEN_HISTORY]);
     CHECK_EQUAL(2, settings_option_count(OPTION_COVER_FLOW_COVERS));
-    CHECK_EQUAL(3, settings_option_count(OPTION_ANIMATION_SPEED));
+    CHECK_EQUAL(4, settings_option_count(OPTION_ANIMATION_SPEED));
     CHECK_EQUAL(2, settings_option_count(OPTION_CLOCK));
     CHECK_EQUAL(7, settings_option_count(OPTION_TRANSITION_LENGTH));
     CHECK_EQUAL(2, settings_option_count(OPTION_USB_PROMPT));
@@ -473,7 +473,12 @@ static void the_animation_speed_scales_animation_times(void)
     settings.options[OPTION_ANIMATION_SPEED] = ANIMATION_FASTER;
     CHECK_EQUAL(144u, settings_animation_ms(settings.options, 240));
     CHECK_EQUAL(42u, settings_animation_ms(settings.options, 70));
+    CHECK(settings_animations_on(settings.options));
+    settings.options[OPTION_ANIMATION_SPEED] = ANIMATION_OFF;
+    CHECK_EQUAL(0u, settings_animation_ms(settings.options, 240));
+    CHECK(!settings_animations_on(settings.options));
     CHECK_EQUAL(70u, settings_animation_ms(NULL, 70));
+    CHECK(settings_animations_on(NULL));
 }
 
 static void a_version_12_file_is_56_bytes_with_the_checksum_at_the_end(void)
@@ -483,7 +488,7 @@ static void a_version_12_file_is_56_bytes_with_the_checksum_at_the_end(void)
     settings_encode(&settings, bytes);
     CHECK_EQUAL(60, SETTINGS_FILE_SIZE);
     CHECK_EQUAL(CURRENT_VERSION, bytes[VERSION_FIELD]);
-    CHECK_EQUAL(ANIMATION_FASTER, bytes[OPTIONS_FIELD + OPTION_ANIMATION_SPEED]);
+    CHECK_EQUAL(ANIMATION_OFF, bytes[OPTIONS_FIELD + OPTION_ANIMATION_SPEED]);
     CHECK_EQUAL(1, bytes[OPTIONS_FIELD + OPTION_LISTEN_HISTORY]);
     CHECK_EQUAL(NP_FACE_OPTION_SLOTS - 1, bytes[NOW_PLAYING_FACE_FIELD]);
     CHECK_EQUAL(3, bytes[46]);

@@ -694,6 +694,54 @@ static void the_equalizer_opens_from_settings_and_is_applied(void)
     CHECK(title_is("Settings"));
 }
 
+static void the_equalizer_shortcut_scans_the_eq_folder(void)
+{
+    static const char PRESET[] = "Preamp: -1 dB\n"
+                                 "Filter 1: ON PK Fc 1000 Hz Gain 2 dB Q 1.5\n";
+    start_app_with_library();
+    fake_hal_add_directory_entry("/EQ", "Test.txt", false, false);
+    fake_hal_add_file("/EQ/Test.txt", (const uint8_t *)PRESET, (uint32_t)strlen(PRESET));
+    play_first_album_track();
+    CHECK(title_is("Now Playing"));
+    hold(KEY_MENU);
+    CHECK(title_is("Equalizer"));
+    move_down(1);
+    CHECK_EQUAL(1, fake_hal_equalizer().band_count);
+    CHECK_EQUAL(1000, fake_hal_equalizer().bands[0].frequency_hz);
+}
+
+static void animations_off_makes_screen_changes_instant(void)
+{
+    start_app_with_library();
+    open_setting(SETTINGS_DISPLAY, 6);
+    move_down(3);
+    tap(KEY_PLAY);
+    tap(KEY_BACK);
+    tap(KEY_BACK);
+    CHECK(title_is("EchoPod"));
+    restart_app();
+    open_music_entry(MUSIC_ALBUMS_INDEX);
+    CHECK(title_is("Albums"));
+    int presents = fake_hal_present_count();
+    wait_ms(33);
+    CHECK_EQUAL(presents, fake_hal_present_count());
+}
+
+static void an_idle_screen_sleeps_and_drops_the_clock_to_96_mhz(void)
+{
+    start_app();
+    step();
+    wait_ms(1000);
+    step();
+    int presents = fake_hal_present_count();
+    CHECK(app_idle());
+    CHECK_EQUAL(96, hal_system_clock_mhz());
+    wait_ms(1000);
+    CHECK_EQUAL(presents, fake_hal_present_count());
+    tap(KEY_VOLUME_UP);
+    CHECK_EQUAL(200, hal_system_clock_mhz());
+}
+
 static void gain_is_applied(void)
 {
     start_app_with_library();
@@ -1134,11 +1182,11 @@ static void the_clock_never_changes_with_the_screen_while_audio_is_up(void)
     CHECK_EQUAL(200, hal_system_clock_mhz());
 }
 
-static void with_the_screen_off_the_cpu_drops_to_96_mhz_once_audio_is_down(void)
+static void with_the_screen_off_the_cpu_drops_to_24_mhz_once_audio_is_down(void)
 {
     start_app_with_library();
     tap(KEY_POWER);
-    CHECK_EQUAL(96, hal_system_clock_mhz());
+    CHECK_EQUAL(24, hal_system_clock_mhz());
     tap(KEY_POWER);
     CHECK_EQUAL(200, hal_system_clock_mhz());
     play_first_album_track();
@@ -1146,10 +1194,10 @@ static void with_the_screen_off_the_cpu_drops_to_96_mhz_once_audio_is_down(void)
     CHECK_EQUAL(200, hal_system_clock_mhz());
     fake_hal_audio_set_idle(true);
     step();
-    CHECK_EQUAL(96, hal_system_clock_mhz());
+    CHECK_EQUAL(24, hal_system_clock_mhz());
     fake_hal_audio_set_idle(false);
     tap(KEY_POWER);
-    CHECK_EQUAL(96, hal_system_clock_mhz());
+    CHECK_EQUAL(24, hal_system_clock_mhz());
 }
 
 static void the_audio_may_slow_the_clock_only_while_the_screen_is_off(void)
@@ -3150,10 +3198,10 @@ static void synced_lyrics_beside_a_track_follow_its_position(void)
     CHECK(app_now_playing_lyric() != NULL);
     CHECK_EQUAL(0, strcmp("", app_now_playing_lyric()));
     fake_hal_audio_set_position(1000);
-    wait_ms(20);
+    wait_ms(500);
     CHECK_EQUAL(0, strcmp("I'm a rolling thunder", app_now_playing_lyric()));
     fake_hal_audio_set_position(9500);
-    wait_ms(20);
+    wait_ms(500);
     CHECK_EQUAL(0, strcmp("Pouring rain", app_now_playing_lyric()));
     hold(KEY_PLAY);
     CHECK(app_now_playing_lyric() == NULL);
@@ -4253,6 +4301,9 @@ int main(void)
         TEST_CASE(settings_choose_shuffle_and_repeat),
         TEST_CASE(brightness_is_applied_and_saved),
         TEST_CASE(the_equalizer_opens_from_settings_and_is_applied),
+        TEST_CASE(the_equalizer_shortcut_scans_the_eq_folder),
+        TEST_CASE(animations_off_makes_screen_changes_instant),
+        TEST_CASE(an_idle_screen_sleeps_and_drops_the_clock_to_96_mhz),
         TEST_CASE(gain_is_applied),
         TEST_CASE(saved_settings_are_restored_at_start),
         TEST_CASE(the_orientation_setting_is_saved),
@@ -4269,7 +4320,7 @@ int main(void)
         TEST_CASE(going_back_slides_the_screen_out_to_the_right),
         TEST_CASE(waking_draws_a_frame_before_the_backlight_comes_on),
         TEST_CASE(the_clock_never_changes_with_the_screen_while_audio_is_up),
-        TEST_CASE(with_the_screen_off_the_cpu_drops_to_96_mhz_once_audio_is_down),
+        TEST_CASE(with_the_screen_off_the_cpu_drops_to_24_mhz_once_audio_is_down),
         TEST_CASE(the_audio_may_slow_the_clock_only_while_the_screen_is_off),
         TEST_CASE(the_player_turns_itself_off_after_five_idle_minutes_on_battery),
         TEST_CASE(playing_or_usb_power_keeps_the_player_on),

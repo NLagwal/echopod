@@ -6,10 +6,12 @@
 
 #include "core/key_tracker.h"
 #include "engine/cover_cache.h"
+#include "engine/equalizer_store.h"
 #include "engine/player.h"
 #include "library/library.h"
 #include "np_faces/now_playing_face.h"
 #include "playback/lyrics.h"
+#include "screens/equalizer_screen.h"
 #include "ui/screen.h"
 #include "ui/theme.h"
 
@@ -66,7 +68,7 @@ typedef struct NowPlayingConfig {
     const Theme *theme;
     CoverCache *covers;
     Screen *up_next;
-    Screen *equalizer;
+    EqualizerScreen *equalizer;
     const uint8_t *options;
 } NowPlayingConfig;
 

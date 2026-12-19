@@ -21,6 +21,7 @@ typedef struct HomeArt {
     const LibraryStore *store;
     Player *player;
     const Theme *theme;
+    const uint8_t *options;
     const char *notice;
     bool cycling;
     bool searching;
