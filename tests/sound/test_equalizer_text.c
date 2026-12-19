@@ -159,11 +159,11 @@ static void malformed_and_out_of_range_values_are_rejected(void)
     CHECK(parse("Filter 1: ON PK Fc 100 Hz Gain 1 dB Q 10\n", &curve, &error));
     CHECK(!parse("Filter 1: ON PK Fc 100 Hz Gain 13 dB Q 1\n", &curve, &error));
     CHECK_EQUAL(EQUALIZER_TEXT_GAIN, error.problem);
-    CHECK(!parse("Filter 1: ON PK Fc 43200 Hz Gain 1 dB Q 1\n", &curve, &error));
+    CHECK(!parse("Filter 1: ON PK Fc 100000 Hz Gain 1 dB Q 1\n", &curve, &error));
     CHECK_EQUAL(EQUALIZER_TEXT_FREQUENCY, error.problem);
     CHECK(!parse("Filter 1: ON PK Fc 100 Hz Gain 1 dB Q 1 dB\n", &curve, &error));
     CHECK_EQUAL(EQUALIZER_TEXT_SYNTAX, error.problem);
-    CHECK(!parse("GraphicEQ: 20 0\n", &curve, &error));
+    CHECK(!parse("Include: other.txt\n", &curve, &error));
     CHECK_EQUAL(EQUALIZER_TEXT_UNSUPPORTED_DIRECTIVE, error.problem);
     CHECK(!parse("", &curve, &error));
     CHECK_EQUAL(EQUALIZER_TEXT_EMPTY, error.problem);
@@ -211,6 +211,50 @@ static void the_headphone_presets_parse(void)
     CHECK_EQUAL(120, curve.bands[0].gain_tenths);
     CHECK_EQUAL(84, curve.bands[1].gain_tenths);
     CHECK_EQUAL(42, curve.bands[9].gain_tenths);
+}
+
+static void graphic_eq_and_pair_tables_are_understood(void)
+{
+    static const char GRAPHIC[] = "GraphicEQ: 31 -4.5; 63 -1.9; 125 -1.3; 250 1.3; 500 0.4; "
+                                  "1000 -0.2; 2000 1.7; 4000 -0.5; 8000 -0.1; 16000 -12.0\n"
+                                  "Preamp: -1.6 dB\n";
+    static const char TABLE[] = "Frequency (Hz)\tGain (dB)\n"
+                                "31\t-4.5\n"
+                                "63\t-1.9\n"
+                                "125\t-1.3\n"
+                                "250\t1.3\n"
+                                "500\t0.4\n"
+                                "1000\t-0.2\n"
+                                "2000\t1.7\n"
+                                "4000\t-0.5\n"
+                                "8000\t-0.1\n"
+                                "16000\t-12.0 dB\n"
+                                "Preamp: -1.6 dB\n";
+    EqualizerCurve curve;
+    EqualizerTextError error;
+    CHECK(parse(GRAPHIC, &curve, &error));
+    CHECK_EQUAL(0, error.skipped);
+    CHECK_EQUAL(10, curve.band_count);
+    CHECK_EQUAL(-16, curve.preamp_tenths);
+    CHECK_EQUAL(31, curve.bands[0].frequency_hz);
+    CHECK_EQUAL(-45, curve.bands[0].gain_tenths);
+    CHECK_EQUAL(141, curve.bands[0].q_hundredths);
+    CHECK_EQUAL(EQUALIZER_PEAK, curve.bands[0].filter);
+    CHECK_EQUAL(16000, curve.bands[9].frequency_hz);
+    CHECK_EQUAL(-120, curve.bands[9].gain_tenths);
+    CHECK(parse(TABLE, &curve, &error));
+    CHECK_EQUAL(0, error.skipped);
+    CHECK_EQUAL(10, curve.band_count);
+    CHECK_EQUAL(-16, curve.preamp_tenths);
+    CHECK_EQUAL(1000, curve.bands[5].frequency_hz);
+    CHECK_EQUAL(-2, curve.bands[5].gain_tenths);
+    CHECK_EQUAL(141, curve.bands[9].q_hundredths);
+    CHECK(parse("GraphicEQ: 20 0", &curve, &error));
+    CHECK_EQUAL(1, curve.band_count);
+    CHECK(!parse("GraphicEQ: 20 -99\n", &curve, &error));
+    CHECK_EQUAL(EQUALIZER_TEXT_GAIN, error.problem);
+    CHECK(!parse("GraphicEQ: 20\n", &curve, &error));
+    CHECK_EQUAL(EQUALIZER_TEXT_SYNTAX, error.problem);
 }
 
 static void eleven_filters_are_too_many(void)
@@ -293,6 +337,7 @@ int main(void)
         TEST_CASE(duplicate_fields_and_filters_are_rejected),
         TEST_CASE(malformed_and_out_of_range_values_are_rejected),
         TEST_CASE(the_headphone_presets_parse),
+        TEST_CASE(graphic_eq_and_pair_tables_are_understood),
         TEST_CASE(eleven_filters_are_too_many),
         TEST_CASE(a_long_line_is_rejected),
         TEST_CASE(a_line_of_the_longest_length_is_read_whole_even_after_a_bom),

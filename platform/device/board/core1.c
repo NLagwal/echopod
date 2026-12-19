@@ -14,6 +14,7 @@
 enum {
     LOWEST_PLL_MHZ = 96,
     FULL_SPEED_MHZ = 200,
+    HI_RES_RATE = 96000,
     CORE1_RAM_BYTES = 0x60000,
     STAGING_WORDS = 1024,
     WORD_BYTES = 4,
@@ -159,7 +160,7 @@ static bool equalizing(Core1Program program, uint32_t rate)
 
 static bool hi_res(Core1Program program, uint32_t rate)
 {
-    return program == CORE1_PROGRAM_FLAC && rate > EQUALIZER_MAX_RATE;
+    return program == CORE1_PROGRAM_FLAC && rate > HI_RES_RATE;
 }
 
 static uint32_t stream_divider(Core1Program program, uint32_t rate, uint32_t pll_mhz)

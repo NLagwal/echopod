@@ -4,9 +4,10 @@
 #include <stddef.h>
 
 enum {
-    MAX_TOKENS = 16,
+    MAX_TOKENS = 24,
     MAX_FILTER_ID = 999,
     MAX_FILTER_LINES = 32,
+    GRAPHIC_Q_HUNDREDTHS = 141,
     TENTHS = 1,
     HUNDREDTHS = 2,
     NONE = -1,
@@ -128,6 +129,34 @@ ECHO_STARTUP_CODE static bool parse_tenths(const Token *token, int32_t *value)
     return parse_scaled(token, TENTHS, value);
 }
 
+ECHO_STARTUP_CODE static bool fail(EqualizerTextError *error, uint32_t line,
+                                   EqualizerTextProblem problem);
+
+ECHO_STARTUP_CODE static bool valid_frequency(int32_t frequency)
+{
+    return frequency > 0 && frequency <= (int32_t)UINT16_MAX &&
+           (uint32_t)frequency * 20 < EQUALIZER_MAX_RATE * 9;
+}
+
+ECHO_STARTUP_CODE static bool valid_gain(int32_t gain)
+{
+    return gain >= EQUALIZER_GAIN_MIN_TENTHS && gain <= EQUALIZER_GAIN_MAX_TENTHS;
+}
+
+ECHO_STARTUP_CODE static bool append_graphic_band(EqualizerCurve *curve, int32_t frequency,
+                                                  int32_t gain, EqualizerTextError *error,
+                                                  uint32_t line)
+{
+    if (curve->band_count == EQUALIZER_MAX_BANDS) {
+        return fail(error, line, EQUALIZER_TEXT_TOO_MANY_FILTERS);
+    }
+    curve->bands[curve->band_count++] = (EqualizerBand){.frequency_hz = (uint16_t)frequency,
+                                                        .gain_tenths = (int16_t)gain,
+                                                        .q_hundredths = GRAPHIC_Q_HUNDREDTHS,
+                                                        .filter = EQUALIZER_PEAK};
+    return true;
+}
+
 ECHO_STARTUP_CODE static int tokenize(char *line, Token *tokens)
 {
     int count = 0;
@@ -165,6 +194,8 @@ ECHO_STARTUP_CODE static bool normalize_line(char *line, bool *has_colon)
         }
         if (*cursor == ':') {
             colons++;
+            *cursor = ' ';
+        } else if (*cursor == ';' || *cursor == ',') {
             *cursor = ' ';
         }
     }
@@ -216,13 +247,12 @@ ECHO_STARTUP_CODE static bool apply_field(FilterFields *fields, uint8_t field, c
         return fail(error, line, EQUALIZER_TEXT_VALUE);
     }
     if (field == FIELD_FREQUENCY) {
-        if (parsed <= 0 || parsed > (int32_t)UINT16_MAX ||
-            (uint32_t)parsed * 20 >= EQUALIZER_MAX_RATE * 9) {
+        if (!valid_frequency(parsed)) {
             return fail(error, line, EQUALIZER_TEXT_FREQUENCY);
         }
         fields->frequency_hz = parsed;
     } else if (field == FIELD_GAIN) {
-        if (parsed < EQUALIZER_GAIN_MIN_TENTHS || parsed > EQUALIZER_GAIN_MAX_TENTHS) {
+        if (!valid_gain(parsed)) {
             return fail(error, line, EQUALIZER_TEXT_GAIN);
         }
         fields->gain_tenths = parsed;
@@ -382,6 +412,68 @@ ECHO_STARTUP_CODE static bool parse_filter(Token *tokens, int count, EqualizerCu
     return true;
 }
 
+ECHO_STARTUP_CODE static bool parse_graphic(Token *tokens, int count, EqualizerCurve *curve,
+                                            EqualizerTextError *error, uint32_t line)
+{
+    if (count < 3) {
+        return fail(error, line, EQUALIZER_TEXT_SYNTAX);
+    }
+    int index = 1;
+    while (index < count) {
+        if (index + 1 >= count) {
+            return fail(error, line, EQUALIZER_TEXT_SYNTAX);
+        }
+        int32_t frequency = 0;
+        int32_t gain = 0;
+        if (!parse_scaled(&tokens[index], 0, &frequency) ||
+            !parse_tenths(&tokens[index + 1], &gain)) {
+            return fail(error, line, EQUALIZER_TEXT_VALUE);
+        }
+        if (!valid_frequency(frequency)) {
+            return fail(error, line, EQUALIZER_TEXT_FREQUENCY);
+        }
+        if (!valid_gain(gain)) {
+            return fail(error, line, EQUALIZER_TEXT_GAIN);
+        }
+        if (!append_graphic_band(curve, frequency, gain, error, line)) {
+            return false;
+        }
+        index += 2;
+    }
+    return true;
+}
+
+ECHO_STARTUP_CODE static bool header_line(const Token *tokens, int count)
+{
+    if (count < 2 || !token_is(&tokens[0], "frequency")) {
+        return false;
+    }
+    if (count == 2) {
+        return token_is(&tokens[1], "gain") || token_is(&tokens[1], "(hz)");
+    }
+    return token_is(&tokens[1], "(hz)") && token_is(&tokens[2], "gain");
+}
+
+ECHO_STARTUP_CODE static bool parse_pair(Token *tokens, int count, EqualizerCurve *curve,
+                                         EqualizerTextError *error, uint32_t line)
+{
+    int32_t frequency = 0;
+    int32_t gain = 0;
+    if (!parse_scaled(&tokens[0], 0, &frequency) || !parse_tenths(&tokens[1], &gain)) {
+        return fail(error, line, EQUALIZER_TEXT_VALUE);
+    }
+    if (count == 3 && !token_is(&tokens[2], "db")) {
+        return fail(error, line, EQUALIZER_TEXT_SYNTAX);
+    }
+    if (!valid_frequency(frequency)) {
+        return fail(error, line, EQUALIZER_TEXT_FREQUENCY);
+    }
+    if (!valid_gain(gain)) {
+        return fail(error, line, EQUALIZER_TEXT_GAIN);
+    }
+    return append_graphic_band(curve, frequency, gain, error, line);
+}
+
 ECHO_STARTUP_CODE static bool parse_line(char *line, uint32_t line_number, EqualizerCurve *curve,
                                          bool *preamp_seen, uint16_t *ids, int *filter_count,
                                          EqualizerTextError *error)
@@ -403,6 +495,12 @@ ECHO_STARTUP_CODE static bool parse_line(char *line, uint32_t line_number, Equal
         return true;
     }
     if (!has_colon) {
+        if (header_line(tokens, count)) {
+            return true;
+        }
+        if (count == 2 || (count == 3 && token_is(&tokens[2], "db"))) {
+            return parse_pair(tokens, count, curve, error, line_number);
+        }
         error->line = line_number;
         error->problem = EQUALIZER_TEXT_SYNTAX;
         return false;
@@ -412,6 +510,9 @@ ECHO_STARTUP_CODE static bool parse_line(char *line, uint32_t line_number, Equal
     }
     if (token_is(&tokens[0], "filter")) {
         return parse_filter(tokens, count, curve, ids, filter_count, error, line_number);
+    }
+    if (token_is(&tokens[0], "graphiceq")) {
+        return parse_graphic(tokens, count, curve, error, line_number);
     }
     error->line = line_number;
     error->problem = EQUALIZER_TEXT_UNSUPPORTED_DIRECTIVE;
@@ -465,7 +566,7 @@ ECHO_STARTUP_CODE bool equalizer_text_parse_from(EqualizerTextSource source, uin
         position += end < wanted ? end + 1 : wanted;
         line_number++;
     }
-    if (!preamp_seen && filter_count == 0) {
+    if (!preamp_seen && filter_count == 0 && curve->band_count == 0) {
         error->problem = EQUALIZER_TEXT_EMPTY;
         return false;
     }

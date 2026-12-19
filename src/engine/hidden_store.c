@@ -29,8 +29,7 @@ static bool read_file(uint8_t *bytes)
     if (!hal_file_open(&file, HIDDEN_STORE_PATH)) {
         return false;
     }
-    bool read = file.size >= HIDDEN_FILE_BYTES &&
-                hal_file_read(file, 0, bytes, HIDDEN_FILE_BYTES);
+    bool read = file.size >= HIDDEN_FILE_BYTES && hal_file_read(file, 0, bytes, HIDDEN_FILE_BYTES);
     hal_file_close(&file);
     return read && bytes[0] <= HIDDEN_CAPACITY;
 }

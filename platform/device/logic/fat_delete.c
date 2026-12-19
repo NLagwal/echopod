@@ -225,8 +225,7 @@ static bool release_exfat(FatVolume *volume, const FatLocatedEntry *where)
     }
     uint32_t cluster = where->first_cluster;
     for (uint32_t index = 0; index < clusters; index++) {
-        if (!valid_cluster(volume, cluster) ||
-            !mark_clusters_free(volume, &bitmap, cluster, 1)) {
+        if (!valid_cluster(volume, cluster) || !mark_clusters_free(volume, &bitmap, cluster, 1)) {
             return false;
         }
         if (index + 1 < clusters && !fat_chain_next(volume, cluster, &cluster)) {

@@ -260,8 +260,8 @@ static bool home_scene_draw(void *context, Canvas *canvas, MenuScreen *menu)
 {
     const AppScreens *screens = context;
     const HomeArt *art = &screens->home_art;
-    SceneMenu items = {&menu->model, menu->list.selected, menu_screen_scene_list,
-                       home_scene_slot, menu};
+    SceneMenu items = {&menu->model, menu->list.selected, menu_screen_scene_list, home_scene_slot,
+                       menu};
     NowPlayingHome stage = {.title = menu->config.title, .menu = &items};
     if (!art->has_album ||
         cover_cache_full(art->covers, art->album, &stage.cover) != COVER_LOADED) {

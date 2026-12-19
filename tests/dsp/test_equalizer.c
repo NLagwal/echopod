@@ -93,10 +93,12 @@ static void a_low_band_stays_accurate_at_ninety_six_kilohertz(void)
     CHECK(near(0.0, gain_at(&equalizer, 5000.0, 96000), 0.3));
 }
 
-static void tracks_above_ninety_six_kilohertz_play_without_it(void)
+static void tracks_at_one_ninety_two_kilohertz_are_equalized(void)
 {
     Equalizer equalizer = equalizer_for(one_band(1000, -6, 14), 192000);
-    CHECK(!equalizer_active(&equalizer));
+    CHECK(equalizer_active(&equalizer));
+    CHECK(equalizer_valid(&equalizer));
+    CHECK(near(-6.0, gain_at(&equalizer, 1000.0, 192000), 0.25));
     equalizer_set_rate(&equalizer, 44100);
     CHECK(equalizer_active(&equalizer));
 }
@@ -560,7 +562,7 @@ int main(void)
         TEST_CASE(a_cut_lowers_its_band_and_leaves_far_tones_alone),
         TEST_CASE(a_boost_is_paid_for_with_headroom),
         TEST_CASE(a_low_band_stays_accurate_at_ninety_six_kilohertz),
-        TEST_CASE(tracks_above_ninety_six_kilohertz_play_without_it),
+        TEST_CASE(tracks_at_one_ninety_two_kilohertz_are_equalized),
         TEST_CASE(bands_near_the_top_of_a_low_rate_are_skipped),
         TEST_CASE(the_largest_audible_boost_sets_the_preamp),
         TEST_CASE(a_full_scale_boost_saturates_instead_of_wrapping),

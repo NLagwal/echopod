@@ -665,9 +665,8 @@ static ScreenAction delete_song(void *context)
     }
     char rooted[PLAYER_PATH_CAPACITY + 1];
     rooted[0] = '/';
-    bool ok = song_relative_path(pool, actions->track, rooted + 1, PLAYER_PATH_CAPACITY, NULL,
-                                 0) &&
-               delete_path_allowed(rooted + 1) && hal_file_delete(rooted);
+    bool ok = song_relative_path(pool, actions->track, rooted + 1, PLAYER_PATH_CAPACITY, NULL, 0) &&
+              delete_path_allowed(rooted + 1) && hal_file_delete(rooted);
     if (ok) {
         note_rescan(pool);
     }

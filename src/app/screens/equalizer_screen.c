@@ -5,7 +5,6 @@
 #include "core/i18n.h"
 #include "core/string_builder.h"
 #include "core/utf8.h"
-#include "hal/audio.h"
 #include "hal/clock.h"
 #include "ui/header.h"
 #include "ui/list_navigation.h"
@@ -25,11 +24,6 @@ const char *equalizer_screen_preset_name(EqualizerPreset preset)
 static EqualizerChoice *choice_of(const EqualizerConfig *config)
 {
     return &config->store->choice;
-}
-
-static bool above_equalizer_rate(void)
-{
-    return hal_audio_status().format.sample_rate > EQUALIZER_MAX_RATE;
 }
 
 static ScreenAction leave(const EqualizerConfig *config, ScreenAction action)
@@ -198,9 +192,6 @@ static void enter_picker(void *context, uint32_t now_ms)
     }
     list_view_select(&equalizer->list, selected, now_ms);
     equalizer->file_preview = selected > 0 ? selected : -1;
-    if (above_equalizer_rate()) {
-        toast_show(equalizer->config.toast, i18n_text(STR_SETTINGS_EQ_BYPASS_HINT), now_ms);
-    }
 }
 
 static void update_picker(void *context, uint32_t now_ms)

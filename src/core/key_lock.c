@@ -51,7 +51,7 @@ bool key_lock_update(KeyLock *lock, uint32_t now_ms)
 void key_lock_interrupt(KeyLock *lock)
 {
     lock->combo = false;
-    lock->held = (uint8_t)(lock->held & (uint8_t)~(uint8_t)((1u << KEY_POWER) |
-                                                           (1u << KEY_VOLUME_UP) |
-                                                           (1u << KEY_VOLUME_DOWN)));
+    lock->held =
+        (uint8_t)(lock->held & (uint8_t)~(uint8_t)((1u << KEY_POWER) | (1u << KEY_VOLUME_UP) |
+                                                   (1u << KEY_VOLUME_DOWN)));
 }
