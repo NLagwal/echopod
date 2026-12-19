@@ -262,6 +262,19 @@ static void choosing_the_playing_song_just_returns(void)
     CHECK_EQUAL(plays, fake_hal_audio_play_count());
 }
 
+static void the_open_list_follows_pausing_and_the_next_track(void)
+{
+    play_album_from(0);
+    open_up_next();
+    player_toggle_pause(&player);
+    screen->update(screen->context, 150);
+    CHECK(row_is(0, "Hells Bells", "Paused"));
+    player_toggle_pause(&player);
+    player_skip(&player, 1);
+    screen->update(screen->context, 250);
+    CHECK(row_is(0, "Shoot to Thrill", "Playing"));
+}
+
 static void back_returns_to_now_playing(void)
 {
     play_album_from(0);
@@ -287,6 +300,7 @@ int main(void)
         TEST_CASE(holding_an_added_song_removes_it),
         TEST_CASE(holding_another_row_keeps_the_queue),
         TEST_CASE(choosing_the_playing_song_just_returns),
+        TEST_CASE(the_open_list_follows_pausing_and_the_next_track),
         TEST_CASE(back_returns_to_now_playing),
     };
     return test_run_all(cases, TEST_CASE_COUNT(cases));

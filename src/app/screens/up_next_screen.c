@@ -191,6 +191,30 @@ static void refresh_rows(UpNextScreen *up_next)
     up_next->rows_count = count;
 }
 
+static bool same_text(const char *first, const char *second)
+{
+    while (*first != '\0' && *first == *second) {
+        first++;
+        second++;
+    }
+    return *first == *second;
+}
+
+static void refresh_playing_detail(UpNextScreen *up_next)
+{
+    if (up_next->chapters || up_next->rows_first != 0 || up_next->rows_count <= 0) {
+        return;
+    }
+    char detail[UP_NEXT_DETAIL_CAPACITY];
+    StringBuilder builder = string_builder_make(detail, sizeof detail);
+    string_builder_append(&builder, lyrics_ready(up_next) ? i18n_text(STR_SETTINGS_LYRICS)
+                                                          : state_text(up_next->config.player));
+    if (!same_text(detail, up_next->details[0])) {
+        QueueWalk walk = start_walk(up_next->config.player);
+        load_row(up_next, 0, 0, &walk);
+    }
+}
+
 static const char *cached_text(const UpNextScreen *up_next, int index, bool detail)
 {
     int row = index - up_next->rows_first;
@@ -292,8 +316,20 @@ static void update(void *context, uint32_t now_ms)
         enter(up_next, now_ms);
         return;
     }
+    const Player *player = up_next->config.player;
+    bool track_changed = player->has_track
+                             ? (player->track != up_next->chapter_track || up_next->count == 0)
+                             : up_next->count != 0;
+    if (track_changed || player->up_next.count != up_next->added) {
+        count_rows(up_next);
+        int last = up_next->count > 0 ? up_next->count - 1 : 0;
+        if (up_next->list.selected > last) {
+            list_view_select(&up_next->list, last, now_ms);
+        }
+    }
     up_next->now_ms = now_ms;
     refresh_rows(up_next);
+    refresh_playing_detail(up_next);
 }
 
 static void draw(void *context, Canvas *canvas)
