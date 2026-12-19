@@ -142,7 +142,6 @@ typedef struct AppState {
     SpokenStore spoken;
     ListenHistory history;
     ClockStore clock;
-    bool usb_written;
     CoverCache covers;
     PowerPolicy power;
     LowBattery low_battery;
@@ -150,8 +149,6 @@ typedef struct AppState {
     bool usb_power;
     bool rescan_requested;
     bool music_check_requested;
-    bool clock_question;
-    bool open_date_time;
     bool light_after_frame;
     bool frame_changed;
     bool frame_stable;
@@ -165,7 +162,6 @@ typedef struct AppState {
     AppScreens screens;
     MessageScreen notice;
     ChoiceScreen prompt;
-    ChoiceScreen clock_prompt;
     int prompt_default;
     int prompt_result;
     FrameDiff frame_diff;
@@ -970,18 +966,6 @@ static StatusPlayback playback_of(PlayerState state)
     return STATUS_PLAYBACK_NONE;
 }
 
-static const char *status_clock_text(void)
-{
-    static char text[WALL_CLOCK_TIME_CAPACITY];
-    WallCivil civil;
-    if (app.settings.settings.options[OPTION_CLOCK] != CLOCK_ON ||
-        !clock_store_now(&app.clock, app.now_ms, &civil)) {
-        return NULL;
-    }
-    wall_clock_time_text(&civil, text, sizeof text);
-    return text;
-}
-
 static StatusRepeat repeat_of(RepeatMode repeat)
 {
     return repeat == REPEAT_ONE   ? STATUS_REPEAT_ONE
@@ -1002,7 +986,6 @@ static StatusBarState current_status_bar(void)
         .battery_percent = battery.percent,
         .charging = battery.charging,
         .hide_percent = app.settings.settings.options[OPTION_BATTERY] != 0,
-        .clock = status_clock_text(),
     };
 }
 
@@ -1134,7 +1117,6 @@ static void start_screens(uint32_t now_ms)
         .covers = &app.covers,
         .rescan_requested = &app.rescan_requested,
         .equalizer = &app.equalizer,
-        .clock = &app.clock,
     };
     Screen *root = app_screens_init(&app.screens, context);
     screen_stack_init(&app.stack, root, now_ms);
@@ -1151,7 +1133,6 @@ static void report_card_files(CardFilesReport files, uint32_t now_ms)
         app.rescan_requested = true;
     } else if (music_check_firmware_is_new()) {
         app.music_check_requested = true;
-        app.clock_question = true;
     }
 }
 
@@ -1162,9 +1143,13 @@ static void show_card_setup(void)
 
 ECHO_STARTUP_CODE static void apply_language(Language language)
 {
+    uint8_t slot = (uint32_t)language < LANGUAGE_COUNT ? LANGUAGE_PACK_SLOTS[language] : 0xFF;
+    if (slot == 0xFF) {
+        slot = 0;
+    }
     const uint8_t *pack;
     uint32_t size;
-    if (!hal_language_pack((uint32_t)language, &pack, &size) || !i18n_attach(pack, size)) {
+    if (!hal_language_pack(slot, &pack, &size) || !i18n_attach(pack, size)) {
         i18n_detach();
     }
 }
@@ -1502,68 +1487,6 @@ void app_request_rescan(void)
 void app_request_rescan_if_music_changed(void)
 {
     app.music_check_requested = true;
-    app.usb_written = true;
-}
-
-static const StringId CLOCK_PROMPT_OPTIONS[] = {STR_SETTINGS_SET_NOW, STR_SETTINGS_LATER};
-
-static int clock_prompt_current(const void *context)
-{
-    (void)context;
-    return 0;
-}
-
-static void clock_prompt_choose(void *context, int index)
-{
-    AppState *state = context;
-    state->open_date_time = index == 0;
-}
-
-static void push_screen(Screen *screen, uint32_t now_ms)
-{
-    if (screen_stack_apply(&app.stack, screen_action_push(screen), now_ms)) {
-        use_screen_key_behaviors();
-    }
-}
-
-static void ask_for_the_clock(uint32_t now_ms)
-{
-    app.clock_question = false;
-    if (app.clock.clock.known) {
-        return;
-    }
-    ChoiceConfig config = {.title = i18n_text(STR_SETTINGS_CLOCK_PROMPT),
-                           .option_ids = CLOCK_PROMPT_OPTIONS,
-                           .option_count = 2,
-                           .current = clock_prompt_current,
-                           .choose = clock_prompt_choose,
-                           .context = &app,
-                           .theme = &app.theme};
-    push_screen(choice_screen_init(&app.clock_prompt, config), now_ms);
-}
-
-static void follow_clock_prompt(uint32_t now_ms)
-{
-    if (app.clock_question && !app.music_check_requested && !fade_running()) {
-        ask_for_the_clock(now_ms);
-    }
-    if (app.open_date_time) {
-        app.open_date_time = false;
-        push_screen(&app.screens.date_time.screen, now_ms);
-    }
-}
-
-static void take_computer_clock(void)
-{
-    if (!app.usb_written) {
-        return;
-    }
-    app.usb_written = false;
-    uint32_t now_ms = hal_clock_milliseconds();
-    if (clock_store_after_usb(&app.clock, &app.settings.settings, now_ms)) {
-        settings_store_save(&app.settings);
-        toast_show(&app.toast, i18n_text(STR_SETTINGS_CLOCK_SYNCED), now_ms);
-    }
 }
 
 static void draw_charge(void *context, Canvas *canvas)
@@ -1621,7 +1544,6 @@ void app_step(void)
         return;
     }
     app.idle = false;
-    take_computer_clock();
     if (app.music_check_requested && fade_finished(&app.splash, hal_clock_milliseconds())) {
         app.music_check_requested = false;
         bool changed = hal_system_restart_pending();
@@ -1655,7 +1577,6 @@ void app_step(void)
     } else {
         dispatch_key_events(now_ms);
     }
-    follow_clock_prompt(now_ms);
     follow_orientation();
     if (app.saying_goodbye && fade_finished(&app.goodbye, now_ms)) {
         finish_shut_down();

@@ -4,22 +4,30 @@
 #include "core/resident.h"
 
 enum {
-    VERSION = 3,
+    VERSION = 4,
+    VERSION_3 = 3,
     VERSION_2 = 2,
     VERSION_1 = 1,
     VERSION_1_SIZE = 20,
+    VERSION_3_SIZE = 84,
+    VERSION_1_GAINS = 7,
+    VERSION_3_NAME_LENGTH_FIELD = 14,
+    VERSION_3_NAME_FIELD = 16,
+    VERSION_3_CHECKSUM_FIELD = 80,
     MAGIC_SIZE = 4,
     VERSION_FIELD = 4,
     PRESET_FIELD = 6,
     GAINS_FIELD = 7,
-    NAME_LENGTH_FIELD = 14,
-    NAME_FIELD = 16,
+    NAME_LENGTH_FIELD = GAINS_FIELD + EQUALIZER_CUSTOM_BANDS,
+    NAME_FIELD = NAME_LENGTH_FIELD + 2,
     CHECKSUM_FIELD = NAME_FIELD + EQUALIZER_PRESET_NAME_CAPACITY,
     VERSION_1_CHECKSUM_FIELD = 16,
     GAIN_OFFSET = -EQUALIZER_GAIN_MIN_DB,
     GAIN_STEPS = EQUALIZER_GAIN_MAX_DB - EQUALIZER_GAIN_MIN_DB,
     BITS_PER_BYTE = 8
 };
+
+static const uint8_t LEGACY_BANDS[VERSION_1_GAINS] = {1, 2, 4, 5, 6, 8, 9};
 
 static const uint8_t MAGIC[MAGIC_SIZE] = {'E', 'M', 'E', 'Q'};
 
@@ -93,28 +101,46 @@ static uint8_t decoded_preset(const uint8_t *bytes)
     return raw <= 6 ? EQUALIZER_PRESET_OFF : 0xFF;
 }
 
-static bool values_valid(const uint8_t *bytes, bool has_name)
+static bool values_valid(const uint8_t *bytes, int gains, bool has_name,
+                         int name_length_field)
 {
     if (decoded_preset(bytes) == 0xFF) {
         return false;
     }
-    for (int band = 0; band < EQUALIZER_CUSTOM_BANDS; band++) {
+    for (int band = 0; band < gains; band++) {
         if (bytes[GAINS_FIELD + band] > GAIN_STEPS) {
             return false;
         }
     }
-    if (has_name && bytes[NAME_LENGTH_FIELD] >= EQUALIZER_PRESET_NAME_CAPACITY) {
+    if (has_name && bytes[name_length_field] >= EQUALIZER_PRESET_NAME_CAPACITY) {
         return false;
     }
     return true;
 }
 
-static void decode_common(const uint8_t *bytes, EqualizerChoice *choice)
+static void decode_common(const uint8_t *bytes, EqualizerChoice *choice, bool legacy)
 {
     choice->preset = (EqualizerPreset)decoded_preset(bytes);
+    if (legacy) {
+        for (int band = 0; band < VERSION_1_GAINS; band++) {
+            choice->custom_gains[LEGACY_BANDS[band]] =
+                (int8_t)(bytes[GAINS_FIELD + band] - GAIN_OFFSET);
+        }
+        return;
+    }
     for (int band = 0; band < EQUALIZER_CUSTOM_BANDS; band++) {
         choice->custom_gains[band] = (int8_t)(bytes[GAINS_FIELD + band] - GAIN_OFFSET);
     }
+}
+
+static void copy_name(const uint8_t *bytes, EqualizerChoice *choice, int length_field,
+                      int name_field)
+{
+    uint32_t length = bytes[length_field];
+    for (uint32_t index = 0; index < length; index++) {
+        choice->preset_name[index] = (char)bytes[name_field + (int)index];
+    }
+    choice->preset_name[length] = '\0';
 }
 
 bool equalizer_file_decode(const uint8_t *bytes, uint32_t length, EqualizerChoice *choice)
@@ -122,27 +148,28 @@ bool equalizer_file_decode(const uint8_t *bytes, uint32_t length, EqualizerChoic
     if (length < VERSION_1_SIZE || !magic_valid(bytes)) {
         return false;
     }
-    if (bytes[VERSION_FIELD] == VERSION_1) {
+    uint8_t version = bytes[VERSION_FIELD];
+    bool legacy = version != VERSION;
+    int gains = legacy ? VERSION_1_GAINS : EQUALIZER_CUSTOM_BANDS;
+    int name_length_field = legacy ? VERSION_3_NAME_LENGTH_FIELD : NAME_LENGTH_FIELD;
+    int name_field = legacy ? VERSION_3_NAME_FIELD : NAME_FIELD;
+    int checksum_field = legacy ? VERSION_3_CHECKSUM_FIELD : CHECKSUM_FIELD;
+    uint32_t size = legacy ? VERSION_3_SIZE : EQUALIZER_FILE_SIZE;
+    if (version == VERSION_1) {
         if (!header_valid(bytes, VERSION_1_CHECKSUM_FIELD, VERSION_1) ||
-            !values_valid(bytes, false)) {
+            !values_valid(bytes, VERSION_1_GAINS, false, 0)) {
             return false;
         }
-        *choice = equalizer_file_defaults();
-        decode_common(bytes, choice);
-        return true;
-    }
-    uint8_t version = bytes[VERSION_FIELD];
-    if ((version != VERSION && version != VERSION_2) || length < EQUALIZER_FILE_SIZE ||
-        !header_valid(bytes, CHECKSUM_FIELD, version) || !values_valid(bytes, true)) {
+    } else if ((version != VERSION && version != VERSION_3 && version != VERSION_2) ||
+               length < size || !header_valid(bytes, (uint32_t)checksum_field, version) ||
+               !values_valid(bytes, gains, true, name_length_field)) {
         return false;
     }
     *choice = equalizer_file_defaults();
-    decode_common(bytes, choice);
-    uint32_t name_length = bytes[NAME_LENGTH_FIELD];
-    for (uint32_t index = 0; index < name_length; index++) {
-        choice->preset_name[index] = (char)bytes[NAME_FIELD + index];
+    decode_common(bytes, choice, legacy);
+    if (version != VERSION_1) {
+        copy_name(bytes, choice, name_length_field, name_field);
     }
-    choice->preset_name[name_length] = '\0';
     return true;
 }
 

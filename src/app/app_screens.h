@@ -13,7 +13,6 @@
 #include "hal/audio.h"
 #include "home_art.h"
 #include "screens/cover_flow_screen.h"
-#include "screens/date_time_screen.h"
 #include "screens/equalizer_screen.h"
 #include "screens/now_playing_screen.h"
 #include "screens/test_pattern_screen.h"
@@ -71,7 +70,6 @@ typedef struct AppScreens {
     BrowseEntry shelf_entries[SHELF_COUNT];
     TestPatternScreen test_pattern;
     EqualizerScreen equalizer;
-    DateTimeScreen date_time;
     FoldersScreen folders;
     ClockOption clock;
     Core1AccelOption core1_accel;
@@ -96,7 +94,6 @@ typedef struct AppScreensContext {
     bool *rescan_requested;
     SpokenStore *spoken;
     EqualizerStore *equalizer;
-    ClockStore *clock;
 } AppScreensContext;
 
 Screen *app_screens_init(AppScreens *screens, AppScreensContext context);

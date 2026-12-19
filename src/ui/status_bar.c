@@ -13,7 +13,6 @@ enum {
     MODE_ICON_WIDTH = 13,
     TENTHS = 10,
     FULL_PERCENT = 100,
-    CLOCK_TEXT_CAPACITY = 16,
     LARGE_ICONS = THEME_ICON_STATUS_PLAY_LARGE - THEME_ICON_STATUS_PLAY
 };
 
@@ -120,65 +119,6 @@ Rect status_bar_percent_area(const Theme *theme, const char *text, bool charging
     return (Rect){beside.x - percent_gap(theme) - width, beside.y, width, beside.height};
 }
 
-static int right_items_left(const Theme *theme, StatusBarState state)
-{
-    if (!state.battery_known) {
-        return theme->metrics.screen_width - theme->metrics.padding;
-    }
-    if (!state.hide_percent) {
-        return status_bar_percent_area(theme, "100%", state.charging).x;
-    }
-    return state.charging ? status_bar_bolt_area(theme).x : status_bar_battery_area(theme).x;
-}
-
-static char widest_digit(const Font *font)
-{
-    char widest = '0';
-    int widest_width = 0;
-    for (char digit = '0'; digit <= '9'; digit++) {
-        char text[2] = {digit, '\0'};
-        int width = text_width(font, text);
-        if (width > widest_width) {
-            widest_width = width;
-            widest = digit;
-        }
-    }
-    return widest;
-}
-
-static int clock_room(const Font *font, const char *clock)
-{
-    char widest[CLOCK_TEXT_CAPACITY];
-    char digit = widest_digit(font);
-    size_t index = 0;
-    for (; clock[index] != '\0' && index + 1 < sizeof widest; index++) {
-        bool is_digit = clock[index] >= '0' && clock[index] <= '9';
-        widest[index] = is_digit ? digit : clock[index];
-    }
-    widest[index] = '\0';
-    return text_width(font, widest);
-}
-
-Rect status_bar_clock_area(const Theme *theme, StatusBarState state)
-{
-    Rect playback = status_bar_playback_area(theme);
-    Rect last = state.play_modes ? status_bar_repeat_area(theme) : playback;
-    int gap = percent_gap(theme);
-    int left = last.x + last.width + gap;
-    int right = right_items_left(theme, state) - gap;
-    int width = state.clock != NULL ? clock_room(status_font(theme), state.clock) : 0;
-    bool centered = theme->metrics.status_height > 0;
-    int x = centered ? (theme->metrics.screen_width - width) / 2 : left;
-    int limit = centered ? right : theme->metrics.header_inset;
-    if (centered && x + width > limit) {
-        x = left;
-    }
-    if (width == 0 || x < left || x + width > limit) {
-        return (Rect){0, 0, 0, 0};
-    }
-    return (Rect){x, playback.y, width, playback.height};
-}
-
 static void draw_percent(Canvas *canvas, const Theme *theme, uint8_t percent, bool charging)
 {
     char text[STATUS_BAR_PERCENT_CAPACITY];
@@ -248,10 +188,6 @@ static void draw_battery(Canvas *canvas, const Theme *theme, StatusBarState stat
 
 void status_bar_draw(Canvas *canvas, const Theme *theme, StatusBarState state)
 {
-    if (state.clock != NULL && theme->metrics.status_height > 0 &&
-        rect_is_empty(status_bar_clock_area(theme, state))) {
-        state.hide_percent = true;
-    }
     Rect icon = status_bar_playback_area(theme);
     Color color = theme->colors->header_text;
     if (state.playback == STATUS_PLAYBACK_PLAYING) {
@@ -265,13 +201,6 @@ void status_bar_draw(Canvas *canvas, const Theme *theme, StatusBarState state)
     if (state.play_modes && state.repeat != STATUS_REPEAT_OFF) {
         icon_draw_repeat(canvas, status_bar_repeat_icon_area(theme, state), color,
                          state.repeat == STATUS_REPEAT_ONE);
-    }
-    Rect clock = status_bar_clock_area(theme, state);
-    if (!rect_is_empty(clock)) {
-        TextStyle style = {.font = status_font(theme), .color = color};
-        label_draw(canvas, style,
-                   (Label){.area = label_centered_area(style.font, clock, state.clock),
-                           .text = state.clock});
     }
     if (state.battery_known) {
         draw_battery(canvas, theme, state);

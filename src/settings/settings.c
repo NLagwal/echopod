@@ -92,6 +92,16 @@ _Static_assert(OPTIONS_FIELD + SETTINGS_OPTION_COUNT <= CHECKSUM_FIELD,
                "the options must fit the file");
 _Static_assert(V8_CHECKSUM_FIELD + 4 == SETTINGS_V8_FILE_SIZE, "version 8 files are 32 bytes");
 
+const uint8_t LANGUAGE_PACK_SLOTS[LANGUAGE_COUNT] = {
+    [LANGUAGE_ENGLISH] = 0,   [LANGUAGE_CHINESE] = 0xFF,      [LANGUAGE_JAPANESE] = 0xFF,
+    [LANGUAGE_KOREAN] = 0xFF,  [LANGUAGE_GERMAN] = 1,     [LANGUAGE_FRENCH] = 7,
+    [LANGUAGE_SPANISH] = 6,    [LANGUAGE_ITALIAN] = 0xFF,  [LANGUAGE_PORTUGUESE] = 0xFF,
+    [LANGUAGE_DUTCH] = 2,      [LANGUAGE_SWEDISH] = 3,     [LANGUAGE_DANISH] = 4,
+    [LANGUAGE_NORWEGIAN] = 5,  [LANGUAGE_FINNISH] = 0xFF, [LANGUAGE_RUSSIAN] = 8,
+    [LANGUAGE_UKRAINIAN] = 0xFF, [LANGUAGE_POLISH] = 0xFF, [LANGUAGE_INDONESIAN] = 0xFF,
+    [LANGUAGE_VIETNAMESE] = 0xFF,
+};
+
 Settings settings_defaults(void)
 {
     return (Settings){

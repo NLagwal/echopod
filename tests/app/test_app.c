@@ -63,7 +63,6 @@ enum {
     DISPLAY_TIMEOUT_ROW = 4,
     DISPLAY_ORIENTATION_ROW = 5,
     DISPLAY_STATUS_BAR_ROW = 8,
-    DISPLAY_CLOCK_ROW = 9,
     LIBRARY_FOLDERS_ROW = 0,
     LIBRARY_RESCAN_ROW = 1,
     LIBRARY_START_ROW = 4,
@@ -72,8 +71,7 @@ enum {
     BUTTONS_SWAP_ROW = 1,
     BUTTONS_POWER_ON_ROW = 3,
     SYSTEM_LANGUAGE_ROW = 0,
-    SYSTEM_DATE_TIME_ROW = 1,
-    SYSTEM_USB_PROMPT_ROW = 4,
+    SYSTEM_USB_PROMPT_ROW = 3,
     DAC_VOLUME_WINDOW_MS = 3000,
     MUSIC_COVER_FLOW_INDEX = 0,
     MUSIC_PLAYLISTS_INDEX = 7,
@@ -1013,23 +1011,36 @@ static void the_screen_starts_in_the_saved_orientation(void)
 
 static bool toast_is(const char *expected);
 
-static void the_chosen_language_is_loaded_when_the_app_starts_again(void)
-{
-    start_app_with_library();
-    open_setting(SETTINGS_SYSTEM, SYSTEM_LANGUAGE_ROW);
-    CHECK(title_is("Language"));
-    move_down((int)LANGUAGE_GERMAN);
-    tap(KEY_PLAY);
-    CHECK(toast_is("Restart to apply"));
-    restart_app();
-    CHECK_EQUAL(LANGUAGE_GERMAN, fake_hal_language_requested());
-}
-
 static void english_is_requested_before_the_saved_language_is_known(void)
 {
     start_app_with_library();
     restart_app();
     CHECK_EQUAL(LANGUAGE_ENGLISH, fake_hal_language_requested());
+}
+
+static void german_and_russian_are_selectable_languages(void)
+{
+    static const uint8_t dummy_pack[] = {0};
+    fake_hal_set_language_pack(dummy_pack, sizeof dummy_pack);
+    start_app_with_library();
+    open_setting(SETTINGS_SYSTEM, SYSTEM_LANGUAGE_ROW);
+    CHECK(title_is("Language"));
+    move_down(1);
+    tap(KEY_PLAY);
+    CHECK(toast_is("Restart to apply"));
+    Settings settings;
+    CHECK(saved_settings(&settings));
+    CHECK_EQUAL(LANGUAGE_GERMAN, settings.language);
+    restart_app();
+    CHECK_EQUAL(1, fake_hal_language_requested());
+    open_setting(SETTINGS_SYSTEM, SYSTEM_LANGUAGE_ROW);
+    move_down(7);
+    tap(KEY_PLAY);
+    CHECK(saved_settings(&settings));
+    CHECK_EQUAL(LANGUAGE_RUSSIAN, settings.language);
+    restart_app();
+    CHECK_EQUAL(8, fake_hal_language_requested());
+    fake_hal_set_language_pack(NULL, 0);
 }
 
 static void choosing_landscape_again_turns_the_screen_back(void)
@@ -2605,31 +2616,6 @@ static void played_songs_go_to_the_listen_history_with_a_mark_for_usb(void)
     CHECK_EQUAL(now_ms, records[count - 1].end_ms);
 }
 
-static void the_clock_is_under_display_and_date_time_under_system(void)
-{
-    start_app_with_library();
-    open_setting(SETTINGS_DISPLAY, DISPLAY_CLOCK_ROW);
-    CHECK(title_is("Clock"));
-    move_down(1);
-    tap(KEY_PLAY);
-    CHECK(title_is("Display"));
-    Settings settings;
-    CHECK(saved_settings(&settings));
-    CHECK_EQUAL(CLOCK_ON, settings.options[OPTION_CLOCK]);
-    tap(KEY_BACK);
-    CHECK(title_is("Settings"));
-    move_down(SETTINGS_SYSTEM - SETTINGS_DISPLAY);
-    tap(KEY_PLAY);
-    CHECK(title_is("System"));
-    move_down(SYSTEM_DATE_TIME_ROW);
-    tap(KEY_PLAY);
-    CHECK(title_is("Date & time"));
-    tap(KEY_BACK);
-    CHECK(title_is("System"));
-    tap(KEY_BACK);
-    CHECK(title_is("Settings"));
-}
-
 static void back_leaves_a_setting_then_its_group_then_settings(void)
 {
     start_app_with_library();
@@ -3570,27 +3556,6 @@ static void every_face_chrome_meets_the_floors_of_the_roles_it_draws(void)
     }
 }
 
-static void start_app_with_clock(bool clock_on)
-{
-    static uint8_t clock_settings[SETTINGS_FILE_SIZE];
-    Settings settings = settings_defaults();
-    settings.options[OPTION_CLOCK] = clock_on ? CLOCK_ON : CLOCK_OFF;
-    settings_encode(&settings, clock_settings);
-    fake_hal_reset();
-    fake_hal_add_file("/.echo/settings.bin", clock_settings, sizeof clock_settings);
-    fake_hal_set_time((HalTime){.present = true,
-                                .valid = true,
-                                .year = 2026,
-                                .month = 11,
-                                .day = 5,
-                                .hour = 12,
-                                .minute = 34});
-    now_ms = START_MS;
-    fake_hal_set_milliseconds(now_ms);
-    launch();
-    step();
-}
-
 static void start_app_with_play_modes(bool icons_on, ShuffleMode shuffle)
 {
     static uint8_t mode_settings[SETTINGS_FILE_SIZE];
@@ -3637,39 +3602,6 @@ static HalTime chip_on(uint16_t year, uint8_t month, uint8_t day)
 static uint32_t day_of(uint32_t year, uint32_t month, uint32_t day)
 {
     return wall_clock_days_from_civil(year, month, day);
-}
-
-static void a_clock_dated_before_the_firmware_shows_no_time(void)
-{
-    StatusBarState state = {.clock = "12:34"};
-    Rect clock = status_bar_clock_area(&DEFAULT_THEME, state);
-    start_app_with_clock(true);
-    CHECK(area_has_color(clock, DEFAULT_THEME.colors->header_text));
-    fake_hal_set_time(chip_on(2026, 1, 14));
-    fake_hal_set_build_day(day_of(2026, 11, 1));
-    app_forget_clock();
-    restart_app();
-    step();
-    CHECK(!area_has_color(clock, DEFAULT_THEME.colors->header_text));
-}
-
-static void the_landscape_clock_and_battery_show_at_every_minute(void)
-{
-    char text[8] = "00:00";
-    StatusBarState state = {.battery_known = true, .battery_percent = 100, .clock = text};
-    int hidden = 0;
-    for (int minute = 0; minute < 24 * 60; minute++) {
-        int hour = minute / 60;
-        text[0] = (char)('0' + hour / 10);
-        text[1] = (char)('0' + hour % 10);
-        text[3] = (char)('0' + minute % 60 / 10);
-        text[4] = (char)('0' + minute % 10);
-        Rect clock = status_bar_clock_area(&DEFAULT_THEME, state);
-        hidden += rect_is_empty(clock) ? 1 : 0;
-        Rect percent = status_bar_percent_area(&DEFAULT_THEME, "100%", false);
-        hidden += HAL_DISPLAY_WIDTH - DEFAULT_THEME.metrics.header_inset > percent.x ? 1 : 0;
-    }
-    CHECK_EQUAL(0, hidden);
 }
 
 static uint32_t last_play_time(void)
@@ -3723,100 +3655,6 @@ static void connecting_writes_the_scrobbler_log_while_the_history_is_on(void)
 {
     CHECK(log_after_a_play(true));
     CHECK(!log_after_a_play(false));
-}
-
-static void start_with_new_firmware(HalTime chip)
-{
-    start_on_a_fresh_card(HAL_RESERVE_CREATED);
-    step();
-    fake_hal_set_version("newer");
-    fake_hal_set_time(chip);
-    fake_hal_set_build_day(day_of(2026, 11, 1));
-    app_forget_clock();
-    restart_app();
-    app_show_splash();
-    step();
-}
-
-static void a_new_firmware_asks_once_for_the_clock_after_the_start_up_screen(void)
-{
-    start_with_new_firmware(chip_on(2026, 1, 14));
-    CHECK(title_is("EchoPod"));
-    wait_ms(SPLASH_MS);
-    CHECK(title_is("Set the date and time?"));
-    move_down(1);
-    tap(KEY_PLAY);
-    CHECK(title_is("EchoPod"));
-    restart_app();
-    app_show_splash();
-    wait_ms(SPLASH_MS);
-    wait_ms(SPLASH_MS);
-    CHECK(title_is("EchoPod"));
-}
-
-static void set_now_opens_the_date_and_time_at_the_build_date(void)
-{
-    start_with_new_firmware(chip_on(2026, 1, 14));
-    wait_ms(SPLASH_MS);
-    tap(KEY_PLAY);
-    CHECK(title_is("Date & time"));
-    tap(KEY_PLAY);
-    move_down(1);
-    move_up(1);
-    tap(KEY_BACK);
-    tap(KEY_BACK);
-    CHECK(title_is("EchoPod"));
-    CHECK_EQUAL(1, fake_hal_time_write_count());
-    CHECK_EQUAL(2026, fake_hal_time().year);
-    CHECK_EQUAL(11, fake_hal_time().month);
-    CHECK_EQUAL(1, fake_hal_time().day);
-}
-
-static void a_new_firmware_does_not_ask_when_the_clock_is_set(void)
-{
-    start_with_new_firmware(chip_on(2026, 11, 5));
-    wait_ms(SPLASH_MS);
-    wait_ms(SPLASH_MS);
-    CHECK(title_is("EchoPod"));
-}
-
-static void the_header_shows_the_time_only_while_the_clock_setting_is_on(void)
-{
-    StatusBarState state = {.clock = "12:34"};
-    Rect clock = status_bar_clock_area(&DEFAULT_THEME, state);
-    CHECK(clock.width > 0);
-    start_app_with_clock(true);
-    CHECK(area_has_color(clock, DEFAULT_THEME.colors->header_text));
-    start_app_with_clock(false);
-    CHECK(!area_has_color(clock, DEFAULT_THEME.colors->header_text));
-}
-
-static void a_clock_record_written_over_usb_sets_the_clock(void)
-{
-    start_app_with_library();
-    fake_hal_set_time((HalTime){.present = true, .low_voltage = true});
-    uint8_t record[CLOCK_RECORD_BYTES] = {'E', 'C', 'L', 'K', 1};
-    uint32_t unix_time = 1793880000u;
-    for (int index = 0; index < 4; index++) {
-        record[8 + index] = (uint8_t)(unix_time >> (8 * index));
-    }
-    record[12] = 60;
-    uint32_t check = hash_update(HASH_START, record, 16);
-    for (int index = 0; index < 4; index++) {
-        record[16 + index] = (uint8_t)(check >> (8 * index));
-    }
-    CHECK(hal_file_write(CLOCK_RECORD_PATH, record, sizeof record));
-    step();
-    CHECK_EQUAL(0, fake_hal_time_write_count());
-    app_request_rescan_if_music_changed();
-    step();
-    CHECK_EQUAL(1, fake_hal_time_write_count());
-    CHECK_EQUAL(13, fake_hal_time().hour);
-    CHECK_EQUAL(0, fake_hal_time().minute);
-    CHECK_EQUAL(5, fake_hal_time().day);
-    Settings settings;
-    CHECK(saved_settings(&settings));
-    CHECK_EQUAL(wall_clock_zone_of(60), settings.options[OPTION_TIME_ZONE]);
 }
 
 static void a_listen_history_turned_off_records_nothing(void)
@@ -4393,8 +4231,8 @@ int main(void)
         TEST_CASE(choosing_portrait_turns_the_screen),
         TEST_CASE(the_flipped_portrait_turns_the_panel_the_other_way),
         TEST_CASE(the_screen_starts_in_the_saved_orientation),
-        TEST_CASE(the_chosen_language_is_loaded_when_the_app_starts_again),
         TEST_CASE(english_is_requested_before_the_saved_language_is_known),
+        TEST_CASE(german_and_russian_are_selectable_languages),
         TEST_CASE(choosing_landscape_again_turns_the_screen_back),
         TEST_CASE(a_new_screen_slides_in_from_the_right),
         TEST_CASE(going_back_slides_the_screen_out_to_the_right),
@@ -4486,15 +4324,9 @@ int main(void)
         TEST_CASE(played_songs_go_to_the_listen_history_with_a_mark_for_usb),
         TEST_CASE(a_listen_history_turned_off_records_nothing),
         TEST_CASE(connecting_writes_the_scrobbler_log_while_the_history_is_on),
-        TEST_CASE(the_clock_is_under_display_and_date_time_under_system),
-        TEST_CASE(a_clock_dated_before_the_firmware_shows_no_time),
         TEST_CASE(the_status_bar_shows_shuffle_and_repeat_only_when_the_setting_is_on),
         TEST_CASE(repeat_takes_the_shuffle_slot_while_shuffle_is_off),
-        TEST_CASE(the_landscape_clock_and_battery_show_at_every_minute),
         TEST_CASE(the_listen_history_has_no_time_while_the_clock_predates_the_firmware),
-        TEST_CASE(a_new_firmware_asks_once_for_the_clock_after_the_start_up_screen),
-        TEST_CASE(set_now_opens_the_date_and_time_at_the_build_date),
-        TEST_CASE(a_new_firmware_does_not_ask_when_the_clock_is_set),
         TEST_CASE(back_leaves_a_setting_then_its_group_then_settings),
         TEST_CASE(the_replay_gain_setting_reaches_the_audio_driver),
         TEST_CASE(settings_and_its_groups_keep_their_selected_rows),
@@ -4537,8 +4369,6 @@ int main(void)
         TEST_CASE(a_theme_chosen_while_a_track_plays_shows_its_text_on_now_playing),
         TEST_CASE(a_paused_face_frame_followed_by_an_idle_frame_sends_nothing),
         TEST_CASE(every_face_chrome_meets_the_floors_of_the_roles_it_draws),
-        TEST_CASE(the_header_shows_the_time_only_while_the_clock_setting_is_on),
-        TEST_CASE(a_clock_record_written_over_usb_sets_the_clock),
         TEST_CASE(dac_keys_follow_the_swap_setting),
         TEST_CASE(dac_keys_turn_around_in_a_swapping_portrait),
         TEST_CASE(volume_only_swaps_the_volume_and_keeps_the_lists),

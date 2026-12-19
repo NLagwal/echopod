@@ -7,7 +7,6 @@
 #include "engine/hidden_store.h"
 #include "engine/player.h"
 #include "engine/settings_store.h"
-#include "screens/date_time_screen.h"
 #include "screens/equalizer_screen.h"
 #include "screens/folders_screen.h"
 #include "ui/choice_screen.h"
@@ -25,7 +24,7 @@ typedef enum SettingsGroup {
 } SettingsGroup;
 
 enum {
-    SETTINGS_CHOICE_COUNT = 37,
+    SETTINGS_CHOICE_COUNT = 38,
     SAFE_VOLUME_OPTION_COUNT = 8,
     BUTTON_ROW_COUNT = PLAYBACK_BUTTON_COUNT + 1,
     BUTTON_LABEL_BYTES = 24,
@@ -42,7 +41,6 @@ typedef struct SettingsContext {
     Toast *toast;
     bool *rescan_requested;
     EqualizerScreen *equalizer;
-    DateTimeScreen *date_time;
     FoldersScreen *folders;
     int sleep_option;
 } SettingsContext;

@@ -80,7 +80,7 @@ static void moving_through_the_list_plays_the_custom_curve(void)
     tap(picker, KEY_VOLUME_UP);
     CHECK_EQUAL(EQUALIZER_PRESET_CUSTOM, store.choice.preset);
     CHECK_EQUAL(EQUALIZER_CUSTOM_BANDS, fake_hal_equalizer().band_count);
-    CHECK_EQUAL(63, fake_hal_equalizer().bands[0].frequency_hz);
+    CHECK_EQUAL(31, fake_hal_equalizer().bands[0].frequency_hz);
     tap(picker, KEY_VOLUME_UP);
     CHECK_EQUAL(EQUALIZER_PRESET_OFF, store.choice.preset);
     tap(picker, KEY_VOLUME_UP);
@@ -141,7 +141,7 @@ static void play_grabs_a_band_and_volume_changes_its_level(void)
     press(editor, KEY_VOLUME_UP, KEY_GESTURE_REPEAT);
     CHECK_EQUAL(2, store.choice.custom_gains[0]);
     CHECK_EQUAL(20, fake_hal_equalizer().bands[0].gain_tenths);
-    CHECK(strcmp("63 Hz   +2 dB", equalizer.editor.band_text) == 0);
+    CHECK(strcmp("31 Hz   +2 dB", equalizer.editor.band_text) == 0);
     CHECK(strcmp("Preamp -2 dB", equalizer.editor.preamp_text) == 0);
     tap(editor, KEY_PLAY);
     CHECK(!equalizer.editor.editing);
@@ -150,7 +150,7 @@ static void play_grabs_a_band_and_volume_changes_its_level(void)
     tap(editor, KEY_VOLUME_DOWN);
     CHECK_EQUAL(-1, store.choice.custom_gains[1]);
     CHECK_EQUAL(2, store.choice.custom_gains[0]);
-    CHECK(strcmp("160 Hz   -1 dB", equalizer.editor.band_text) == 0);
+    CHECK(strcmp("63 Hz   -1 dB", equalizer.editor.band_text) == 0);
 }
 
 static void a_missed_band_is_one_press_back(void)

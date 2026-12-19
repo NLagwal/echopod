@@ -19,7 +19,6 @@ enum {
     COLUMN_HEIGHT = 82,
     ZERO_Y = 93,
     PIXELS_PER_DB = 3,
-    COLUMN_WIDTH = 44,
     COLUMN_LEFT = 6,
     TRACK_WIDTH = 2,
     BAR_WIDTH = 8,
@@ -30,7 +29,7 @@ enum {
     LINE_HEIGHT = 16,
     STACK_INFO_GAP = 4,
     STACK_ROWS_GAP = 6,
-    STACK_ROW_HEIGHT = 24,
+    STACK_ROW_HEIGHT = 20,
     STACK_ROW_INSET = 6,
     STACK_LABEL_WIDTH = 36,
     STACK_TRACK_HEIGHT = 2,
@@ -54,10 +53,11 @@ static const HintLines BYPASS_LINES = {STR_SETTINGS_EQ_BYPASS_LINE_1,
 
 static const StringId PRESET_NAMES[EQUALIZER_PRESET_FILE] = {STR_OFF,
                                                              STR_SETTINGS_EQ_CUSTOM};
-static const char *const BAND_LABELS[EQUALIZER_CUSTOM_BANDS] = {"63",   "160",  "400", "1k",
-                                                                "2.5k", "6.3k", "16k"};
+static const char *const BAND_LABELS[EQUALIZER_CUSTOM_BANDS] = {
+    "31", "63", "125", "250", "500", "1k", "2k", "4k", "8k", "16k"};
 static const char *const BAND_NAMES[EQUALIZER_CUSTOM_BANDS] = {
-    "63 Hz", "160 Hz", "400 Hz", "1 kHz", "2.5 kHz", "6.3 kHz", "16 kHz"};
+    "31 Hz", "63 Hz", "125 Hz", "250 Hz", "500 Hz",
+    "1 kHz", "2 kHz", "4 kHz", "8 kHz", "16 kHz"};
 static const char CHECK_MARK[] = "\xE2\x9C\x93";
 
 const char *equalizer_screen_preset_name(EqualizerPreset preset)
@@ -440,10 +440,12 @@ static Rect bar_of(int center, int gain)
 
 static void draw_slider(const EqualizerEditor *editor, Canvas *canvas, int band)
 {
-    const ThemeColors *colors = editor->config.theme->colors;
+    const Theme *theme = editor->config.theme;
+    const ThemeColors *colors = theme->colors;
     bool selected = band == editor->band;
-    int left = COLUMN_LEFT + band * COLUMN_WIDTH;
-    int center = left + COLUMN_WIDTH / 2;
+    int width = (theme->metrics.screen_width - 2 * COLUMN_LEFT) / EQUALIZER_CUSTOM_BANDS;
+    int left = COLUMN_LEFT + band * width;
+    int center = left + width / 2;
     int gain = gains_of(editor)[band];
     int knob_y = ZERO_Y - gain * PIXELS_PER_DB - KNOB_HEIGHT / 2;
     canvas_fill_rect(
@@ -460,7 +462,7 @@ static void draw_slider(const EqualizerEditor *editor, Canvas *canvas, int band)
                                 : colors->text_secondary);
     TextStyle label = {.font = editor->config.theme->fonts.small,
                        .color = selected ? colors->text : colors->text_tertiary};
-    draw_centered(canvas, label, (Rect){left, LABEL_TOP, COLUMN_WIDTH, LINE_HEIGHT},
+    draw_centered(canvas, label, (Rect){left, LABEL_TOP, width, LINE_HEIGHT},
                   BAND_LABELS[band]);
 }
 
@@ -579,11 +581,12 @@ static void draw_editor(void *context, Canvas *canvas)
         return;
     }
     int width = theme->metrics.screen_width;
+    int column = (width - 2 * COLUMN_LEFT) / EQUALIZER_CUSTOM_BANDS;
     header_draw(canvas, theme, editor->screen.title);
     draw_info(editor, canvas);
     canvas_fill_rect(
         canvas,
-        (Rect){COLUMN_LEFT + editor->band * COLUMN_WIDTH, COLUMN_TOP, COLUMN_WIDTH, COLUMN_HEIGHT},
+        (Rect){COLUMN_LEFT + editor->band * column, COLUMN_TOP, column, COLUMN_HEIGHT},
         editor->editing ? theme->colors->selection_background : theme->colors->header_top);
     canvas_fill_rect(canvas, (Rect){COLUMN_LEFT, ZERO_Y, width - 2 * COLUMN_LEFT, 1},
                      theme->colors->text_tertiary);

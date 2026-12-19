@@ -74,11 +74,12 @@ ECHO_RESIDENT static const StringId START_OPTIONS[START_SCREEN_COUNT] = {
     STR_SETTINGS_MAIN_MENU, STR_MENU_NOW_PLAYING, STR_MENU_ALBUMS,     STR_MENU_ARTISTS,
     STR_MENU_FAVORITES,     STR_MENU_PLAYLISTS,   STR_MENU_COVER_FLOW, STR_MENU_ALBUM_ARTISTS,
     STR_MENU_GENRES,        STR_MENU_FOLDERS,     STR_MENU_ALL_SONGS};
-ECHO_RESIDENT static const StringId LANGUAGE_OPTIONS[LANGUAGE_COUNT] = {
-    STR_LANGUAGE_EN, STR_LANGUAGE_ZH, STR_LANGUAGE_JA, STR_LANGUAGE_KO, STR_LANGUAGE_DE,
-    STR_LANGUAGE_FR, STR_LANGUAGE_ES, STR_LANGUAGE_IT, STR_LANGUAGE_PT, STR_LANGUAGE_NL,
-    STR_LANGUAGE_SV, STR_LANGUAGE_DA, STR_LANGUAGE_NO, STR_LANGUAGE_FI, STR_LANGUAGE_RU,
-    STR_LANGUAGE_UK, STR_LANGUAGE_PL, STR_LANGUAGE_ID, STR_LANGUAGE_VI};
+ECHO_RESIDENT static const StringId LANGUAGE_OPTIONS[] = {
+    STR_LANGUAGE_EN, STR_LANGUAGE_DE, STR_LANGUAGE_NL, STR_LANGUAGE_SV, STR_LANGUAGE_DA,
+    STR_LANGUAGE_NO, STR_LANGUAGE_ES, STR_LANGUAGE_FR, STR_LANGUAGE_RU};
+ECHO_RESIDENT static const Language LANGUAGE_VALUES[] = {
+    LANGUAGE_ENGLISH, LANGUAGE_GERMAN, LANGUAGE_DUTCH, LANGUAGE_SWEDISH, LANGUAGE_DANISH,
+    LANGUAGE_NORWEGIAN, LANGUAGE_SPANISH, LANGUAGE_FRENCH, LANGUAGE_RUSSIAN};
 ECHO_RESIDENT static const StringId SHOWN_OPTIONS[2] = {STR_ON, STR_OFF};
 ECHO_RESIDENT static const StringId SWITCH_OPTIONS[2] = {STR_OFF, STR_ON};
 ECHO_RESIDENT static const StringId REPLAY_GAIN_OPTIONS[REPLAY_GAIN_COUNT] = {
@@ -323,13 +324,22 @@ static void choose_usb_mode(void *context, int index)
 
 static int current_language(const void *context)
 {
-    return (int)settings_of(context)->language;
+    Language language = settings_of(context)->language;
+    for (int index = 0; index < (int)(sizeof LANGUAGE_VALUES / sizeof LANGUAGE_VALUES[0]);
+         index++) {
+        if (LANGUAGE_VALUES[index] == language) {
+            return index;
+        }
+    }
+    return 0;
 }
-
 static void choose_language(void *context, int index)
 {
     SettingsContext *settings = context;
-    editable_settings(context)->language = (Language)index;
+    if (index < 0 || index >= (int)(sizeof LANGUAGE_VALUES / sizeof LANGUAGE_VALUES[0])) {
+        return;
+    }
+    editable_settings(context)->language = LANGUAGE_VALUES[index];
     save(context);
     toast_show(settings->toast, i18n_text(STR_LANGUAGE_RESTART), hal_clock_milliseconds());
 }
@@ -420,7 +430,8 @@ ECHO_RESIDENT static const SettingChoice CHOICES[SETTINGS_CHOICE_COUNT] = {
      choose_start, NULL},
     {STR_SETTINGS_USB_MODE, USB_MODE_OPTIONS, NULL, USB_MODE_COUNT, 0, current_usb_mode,
      choose_usb_mode, NULL},
-    {STR_LANGUAGE_TITLE, LANGUAGE_OPTIONS, NULL, LANGUAGE_COUNT, 0, current_language,
+    {STR_LANGUAGE_TITLE, LANGUAGE_OPTIONS, NULL,
+     (uint8_t)(sizeof LANGUAGE_OPTIONS / sizeof LANGUAGE_OPTIONS[0]), 0, current_language,
      choose_language, NULL},
     OPTION_CHOICE(STR_SETTINGS_ACCENT, ACCENT_OPTIONS, OPTION_ACCENT),
     OPTION_CHOICE(STR_SETTINGS_HIGHLIGHT, HIGHLIGHT_OPTIONS, OPTION_HIGHLIGHT),
@@ -437,7 +448,6 @@ ECHO_RESIDENT static const SettingChoice CHOICES[SETTINGS_CHOICE_COUNT] = {
     OPTION_CHOICE(STR_SETTINGS_THEME, THEME_OPTIONS, OPTION_THEME),
     OPTION_CHOICE(STR_SETTINGS_LYRICS, SHOWN_OPTIONS, OPTION_LYRICS),
     OPTION_CHOICE(STR_SETTINGS_FOLDER_VIEW, ARTIST_VIEW_OPTIONS, OPTION_FOLDER_VIEW),
-    OPTION_CHOICE(STR_SETTINGS_CLOCK, SWITCH_OPTIONS, OPTION_CLOCK),
     OPTION_CHOICE(STR_SETTINGS_STATUS_BAR, STATUS_BAR_OPTIONS, OPTION_STATUS_BAR),
     OPTION_CHOICE(STR_SETTINGS_POWER_ON, POWER_ON_OPTIONS, OPTION_POWER_ON),
     OPTION_CHOICE(STR_SETTINGS_REPLAY_GAIN, REPLAY_GAIN_OPTIONS, OPTION_REPLAY_GAIN),
@@ -764,7 +774,6 @@ enum {
     CHOICE_THEME,
     CHOICE_LYRICS,
     CHOICE_FOLDER_VIEW,
-    CHOICE_CLOCK,
     CHOICE_STATUS_BAR,
     CHOICE_POWER_ON,
     CHOICE_REPLAY_GAIN,
@@ -773,7 +782,6 @@ enum {
     CHOICE_SAFE_VOLUME,
     CHOICE_BACKUP,
     ROW_EQUALIZER = SETTINGS_CHOICE_COUNT,
-    ROW_DATE_TIME,
     ROW_FOLDERS,
     ROW_RESCAN,
     ROW_ABOUT,
@@ -960,7 +968,6 @@ static ScreenAction open_hidden_songs(void *context)
 }
 static const SettingsLink LINKS[ROW_HOME_MENU - ROW_EQUALIZER] = {
     {STR_SETTINGS_EQUALIZER, equalizer_screen_open, equalizer_screen_summary},
-    {STR_SETTINGS_DATE_TIME, date_time_screen_open, date_time_screen_summary},
     {STR_SETTINGS_MUSIC_FOLDERS, folders_screen_open, folders_screen_summary},
     {STR_SETTINGS_RESCAN, request_rescan, NULL},
     {STR_SETTINGS_ABOUT, open_about, NULL},
@@ -993,7 +1000,6 @@ ECHO_RESIDENT static const uint8_t ROWS[] = {CHOICE_SHUFFLE,
                                              CHOICE_ANIMATIONS,
                                              CHOICE_BATTERY,
                                              CHOICE_STATUS_BAR,
-                                             CHOICE_CLOCK,
                                              CHOICE_PLAY_MODE_ICONS,
                                              ROW_FOLDERS,
                                              ROW_RESCAN,
@@ -1013,7 +1019,6 @@ ECHO_RESIDENT static const uint8_t ROWS[] = {CHOICE_SHUFFLE,
                                              CHOICE_POWER_ON,
                                              ROW_BUTTON_SETUP,
                                              CHOICE_LANGUAGE,
-                                             ROW_DATE_TIME,
                                              CHOICE_AUTO_OFF,
                                              CHOICE_USB_MODE,
                                              CHOICE_USB_PROMPT,
@@ -1023,13 +1028,13 @@ ECHO_RESIDENT static const uint8_t ROWS[] = {CHOICE_SHUFFLE,
 enum {
     SOUND_ROWS = 7,
     DISPLAY_FIRST = SETTINGS_TOP_COUNT + SOUND_ROWS,
-    DISPLAY_ROWS = 11,
+    DISPLAY_ROWS = 10,
     LIBRARY_FIRST = DISPLAY_FIRST + DISPLAY_ROWS,
     LIBRARY_ROWS = 12,
     BUTTONS_FIRST = LIBRARY_FIRST + LIBRARY_ROWS,
     BUTTONS_ROWS = 5,
     SYSTEM_FIRST = BUTTONS_FIRST + BUTTONS_ROWS,
-    SYSTEM_ROWS = 7
+    SYSTEM_ROWS = 6
 };
 
 ECHO_RESIDENT static const SettingsGroupRows GROUPS[SETTINGS_GROUP_COUNT] = {
@@ -1087,7 +1092,6 @@ static MenuItem row_item(SettingsScreens *screens, int row)
     }
     SettingsContext *settings = &screens->context;
     void *contexts[] = {settings->equalizer,
-                        settings->date_time,
                         settings->folders,
                         settings,
                         screens,

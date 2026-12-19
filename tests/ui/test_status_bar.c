@@ -11,8 +11,7 @@ enum {
     STATUS_HEADER_HEIGHT = 12,
     STATUS_ICON_SIZE = 6,
     LOW_BATTERY = 10,
-    HALF_BATTERY = 50,
-    CLOCK_INSET = 34
+    HALF_BATTERY = 50
 };
 
 static Theme status_theme(void)
@@ -166,104 +165,12 @@ static void the_percentage_moves_left_of_the_bolt_while_charging(void)
     CHECK(!ui_test_area_has_only(&canvas, percent, theme.colors->header_background));
 }
 
-static void the_clock_sits_after_the_left_icons_inside_the_inset(void)
-{
-    Theme theme = status_theme();
-    theme.metrics.header_inset = CLOCK_INSET;
-    StatusBarState state = {.playback = STATUS_PLAYBACK_PLAYING, .clock = "12:34"};
-    Rect clock = status_bar_clock_area(&theme, state);
-    Rect playback = status_bar_playback_area(&theme);
-    CHECK(clock.width > 0);
-    CHECK(clock.x > playback.x + playback.width);
-    CHECK(clock.x + clock.width <= theme.metrics.header_inset);
-    Canvas canvas = draw_status(&theme, state);
-    CHECK(!ui_test_area_has_only(&canvas, clock, theme.colors->header_background));
-    state.clock = NULL;
-    CHECK(rect_is_empty(status_bar_clock_area(&theme, state)));
-    Canvas without = draw_status(&theme, state);
-    CHECK(ui_test_area_has_only(&without, clock, theme.colors->header_background));
-}
-
-static void a_clock_that_does_not_fit_the_inset_is_left_out(void)
-{
-    Theme theme = status_theme();
-    theme.metrics.header_inset = CLOCK_INSET;
-    StatusBarState state = battery_at(HALF_BATTERY, false);
-    state.clock = "12:34:56 and more";
-    CHECK(rect_is_empty(status_bar_clock_area(&theme, state)));
-}
-
-static void with_a_status_band_the_clock_is_centered_between_the_icons_and_the_battery(void)
-{
-    Theme theme = status_theme();
-    theme.metrics.status_height = STATUS_HEADER_HEIGHT;
-    theme.metrics.header_inset = theme.metrics.padding;
-    StatusBarState state = battery_at(HALF_BATTERY, false);
-    state.hide_percent = true;
-    state.clock = "12:34";
-    Rect clock = status_bar_clock_area(&theme, state);
-    Rect battery = status_bar_battery_area(&theme);
-    Rect playback = status_bar_playback_area(&theme);
-    CHECK(clock.width > 0);
-    CHECK(clock.x > playback.x + playback.width);
-    CHECK(clock.x + clock.width < battery.x);
-    CHECK(clock.x - (playback.x + playback.width) >= battery.x - (clock.x + clock.width) - 2);
-    state.hide_percent = false;
-    CHECK(rect_is_empty(status_bar_clock_area(&theme, state)));
-}
-
 static void a_status_font_replaces_the_small_font(void)
 {
     Theme theme = status_theme();
     CHECK_EQUAL(6, status_bar_percent_area(&theme, "50%", false).width);
     theme.fonts.status = &TINY_FONT_WITHOUT_FALLBACK;
     CHECK_EQUAL(0, status_bar_percent_area(&theme, "50%", false).width);
-}
-
-static void a_clock_too_wide_to_center_sits_after_the_left_icons(void)
-{
-    Theme theme = status_theme();
-    theme.metrics.status_height = STATUS_HEADER_HEIGHT;
-    theme.metrics.header_inset = theme.metrics.padding;
-    StatusBarState state = battery_at(HALF_BATTERY, false);
-    state.hide_percent = true;
-    state.clock = "AAA";
-    Rect clock = status_bar_clock_area(&theme, state);
-    Rect playback = status_bar_playback_area(&theme);
-    CHECK_EQUAL(12, clock.width);
-    CHECK_EQUAL(playback.x + playback.width + 1, clock.x);
-    CHECK(clock.x + clock.width < status_bar_battery_area(&theme).x);
-    state.clock = "AAAAAAAA";
-    CHECK(rect_is_empty(status_bar_clock_area(&theme, state)));
-}
-
-static void the_percentage_gives_way_to_a_clock_that_does_not_fit_beside_it(void)
-{
-    Theme theme = status_theme();
-    theme.metrics.status_height = STATUS_HEADER_HEIGHT;
-    theme.metrics.header_inset = theme.metrics.padding;
-    StatusBarState state = battery_at(HALF_BATTERY, false);
-    state.clock = "AAA";
-    CHECK(rect_is_empty(status_bar_clock_area(&theme, state)));
-    Canvas canvas = draw_status(&theme, state);
-    Color shown[TEST_SCREEN_WIDTH * STATUS_HEADER_HEIGHT];
-    for (int y = 0; y < STATUS_HEADER_HEIGHT; y++) {
-        for (int x = 0; x < TEST_SCREEN_WIDTH; x++) {
-            shown[y * TEST_SCREEN_WIDTH + x] = canvas_pixel_at(&canvas, x, y);
-        }
-    }
-    state.hide_percent = true;
-    Rect clock = status_bar_clock_area(&theme, state);
-    CHECK(!rect_is_empty(clock));
-    Canvas expected = draw_status(&theme, state);
-    int differences = 0;
-    for (int y = 0; y < STATUS_HEADER_HEIGHT; y++) {
-        for (int x = 0; x < TEST_SCREEN_WIDTH; x++) {
-            differences += shown[y * TEST_SCREEN_WIDTH + x] != canvas_pixel_at(&expected, x, y);
-        }
-    }
-    CHECK_EQUAL(0, differences);
-    CHECK(!ui_test_area_has_only(&expected, clock, theme.colors->header_background));
 }
 
 static const uint8_t SOLID_ROWS[] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
@@ -468,26 +375,9 @@ static void modes_that_are_hidden_by_the_setting_draw_nothing(void)
                                 theme.colors->header_background));
 }
 
-static void the_clock_moves_past_the_mode_icons_when_they_are_shown(void)
-{
-    Theme theme = modes_theme();
-    theme.metrics.header_inset = 3 * CLOCK_INSET;
-    StatusBarState state = {.playback = STATUS_PLAYBACK_PLAYING, .clock = "12:34"};
-    Rect before = status_bar_clock_area(&theme, state);
-    state.play_modes = true;
-    Rect after = status_bar_clock_area(&theme, state);
-    Rect repeat = status_bar_repeat_area(&theme);
-    CHECK(before.width > 0 && after.width > 0);
-    CHECK(after.x >= repeat.x + repeat.width);
-    CHECK(after.x > before.x);
-}
-
 int main(void)
 {
     static const TestCase cases[] = {
-        TEST_CASE(the_clock_sits_after_the_left_icons_inside_the_inset),
-        TEST_CASE(a_clock_that_does_not_fit_the_inset_is_left_out),
-        TEST_CASE(with_a_status_band_the_clock_is_centered_between_the_icons_and_the_battery),
         TEST_CASE(the_percentage_reads_as_a_number_and_a_percent_sign),
         TEST_CASE(the_percentage_sits_just_left_of_the_battery),
         TEST_CASE(a_known_battery_shows_its_percentage),
@@ -506,10 +396,7 @@ int main(void)
         TEST_CASE(repeat_moves_up_to_the_shuffle_slot_when_shuffle_is_off),
         TEST_CASE(repeating_one_song_looks_different_from_repeating_all),
         TEST_CASE(modes_that_are_hidden_by_the_setting_draw_nothing),
-        TEST_CASE(the_clock_moves_past_the_mode_icons_when_they_are_shown),
         TEST_CASE(a_status_font_replaces_the_small_font),
-        TEST_CASE(a_clock_too_wide_to_center_sits_after_the_left_icons),
-        TEST_CASE(the_percentage_gives_way_to_a_clock_that_does_not_fit_beside_it),
         TEST_CASE(a_theme_icon_replaces_the_play_shape_centered_in_its_place),
         TEST_CASE(an_icon_the_theme_lacks_keeps_the_built_in_shape),
         TEST_CASE(a_level_between_clear_and_solid_blends_with_what_is_behind),

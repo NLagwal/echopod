@@ -5,8 +5,8 @@ enum {
     DB_TENTHS = 10
 };
 
-const uint16_t EQUALIZER_CUSTOM_FREQUENCIES[EQUALIZER_CUSTOM_BANDS] = {63,   160,  400,  1000,
-                                                                       2500, 6300, 16000};
+const uint16_t EQUALIZER_CUSTOM_FREQUENCIES[EQUALIZER_CUSTOM_BANDS] = {
+    31, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000};
 
 static EqualizerCurve custom_curve(const int8_t *gains)
 {

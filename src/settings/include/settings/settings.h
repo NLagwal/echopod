@@ -274,6 +274,8 @@ typedef struct Settings {
     uint8_t options[SETTINGS_OPTION_COUNT];
 } Settings;
 
+extern const uint8_t LANGUAGE_PACK_SLOTS[LANGUAGE_COUNT];
+
 Settings settings_defaults(void);
 uint32_t settings_timeout_option_seconds(int option);
 uint32_t settings_sleep_option_minutes(int option);

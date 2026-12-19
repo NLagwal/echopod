@@ -207,15 +207,9 @@ static void build_settings(AppScreens *screens, AppScreensContext context)
         .toast = context.toast,
         .rescan_requested = context.rescan_requested,
         .equalizer = &screens->equalizer,
-        .date_time = &screens->date_time,
         .folders = &screens->folders,
         .sleep_option = 0,
     };
-    DateTimeConfig date_time = {.clock = context.clock,
-                                .store = context.settings,
-                                .toast = context.toast,
-                                .theme = context.theme};
-    date_time_screen_init(&screens->date_time, date_time);
     FoldersConfig folders = {.toast = context.toast,
                              .rescan_requested = context.rescan_requested,
                              .theme = context.theme};
