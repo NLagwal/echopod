@@ -187,6 +187,7 @@ static void build_music(AppScreens *screens, AppScreensContext context)
         .browse = &screens->browse,
         .player = context.player,
         .options = context.settings->settings.options,
+        .power_mode = &context.settings->settings.power_mode,
     };
     cover_flow_screen_init(&screens->cover_flow, cover_flow);
     for (int index = 0; index < MUSIC_ITEM_COUNT; index++) {
@@ -283,8 +284,13 @@ static void build_home(AppScreens *screens, AppScreensContext context)
     screens->home_items[3] = shelf_item(screens, context, SPOKEN_PODCAST);
     screens->home_items[4] =
         app_screens_open_item(i18n_text(STR_MENU_SETTINGS), &screens->settings.menu.screen);
+#ifdef ECHO_RELEASE
+    screens->home_items[5] =
+        app_screens_open_item(i18n_text(STR_POWER_MODES_TITLE), &screens->power_modes.screen);
+#else
     screens->home_items[5] =
         app_screens_open_item(i18n_text(STR_DIAG_TITLE), &screens->diagnostics.screen);
+#endif
     screens->home_items[6] =
         app_screens_open_item(i18n_text(STR_MENU_NOW_PLAYING), &screens->now_playing.screen);
     for (int index = 0; index < HOME_ITEM_COUNT; index++) {
@@ -293,6 +299,7 @@ static void build_home(AppScreens *screens, AppScreensContext context)
     }
     home_art_init(&screens->home_art, context.covers, context.store, context.player, theme);
     screens->home_art.options = context.settings->settings.options;
+    screens->home_art.power_mode = &context.settings->settings.power_mode;
     screens->home_art.notice = hal_storage_card_ready() ? NULL : i18n_text(STR_MENU_NO_CARD);
     screens->home_scene = (MenuScene){home_scene_update, home_scene_draw, screens, false};
     MenuConfig home = {.title = "EchoPod",
@@ -331,6 +338,8 @@ ECHO_STARTUP_CODE Screen *app_screens_init(AppScreens *screens, AppScreensContex
         .store = context.equalizer, .toast = context.toast, .theme = theme};
     equalizer_screen_init(&screens->equalizer, equalizer);
     now_playing.equalizer = &screens->equalizer;
+    PowerModesConfig modes = {.store = context.settings, .theme = theme};
+    power_modes_screen_init(&screens->power_modes, modes);
     message_screen_init(&screens->no_library, no_library);
     now_playing_screen_init(&screens->now_playing, now_playing);
     build_music(screens, context);

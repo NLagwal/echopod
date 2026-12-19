@@ -197,6 +197,7 @@ static AppState app;
 static const FadeTiming SPLASH_TIMING = {.fade_ms = 300, .hold_ms = 200, .rising = true};
 static const uint32_t SCREEN_ON_CLOCK_MHZ = 200;
 static const uint32_t SCREEN_IDLE_CLOCK_MHZ = 24;
+static const uint32_t BATTERY_SAVER_ACTIVE_CLOCK_MHZ = 96;
 static const uint32_t IDLE_CLOCK_MHZ = 24;
 static const FadeTiming GOODBYE_TIMING = {.fade_ms = 600, .hold_ms = 400, .rising = false};
 static const char SPLASH_TEXT[] = "EchoPod";
@@ -410,17 +411,25 @@ static void use_wanted_clock(void)
     if (app.stack.depth > 0 && top_screen() == &app.screens.diagnostics.screen) {
         return;
     }
+    PowerMode mode = app.settings.settings.power_mode;
     uint32_t now_ms = hal_clock_milliseconds();
     bool active =
         app.display_on && (app.key_activity || (int32_t)(app.activity_until_ms - now_ms) > 0 ||
                            slide_running() || fade_running());
-    hal_audio_allow_slow_clock(true);
+    hal_audio_allow_slow_clock(mode != POWER_MODE_MAX_PERFORMANCE);
     if (!hal_audio_status().idle) {
         return;
     }
-    uint32_t wanted = !app.display_on ? IDLE_CLOCK_MHZ
-                      : active        ? SCREEN_ON_CLOCK_MHZ
-                                      : SCREEN_IDLE_CLOCK_MHZ;
+    uint32_t wanted;
+    if (!app.display_on) {
+        wanted = IDLE_CLOCK_MHZ;
+    } else if (mode == POWER_MODE_MAX_PERFORMANCE) {
+        wanted = SCREEN_ON_CLOCK_MHZ;
+    } else if (mode == POWER_MODE_BATTERY_SAVER && active) {
+        wanted = BATTERY_SAVER_ACTIVE_CLOCK_MHZ;
+    } else {
+        wanted = active ? SCREEN_ON_CLOCK_MHZ : SCREEN_IDLE_CLOCK_MHZ;
+    }
     if (hal_system_clock_mhz() != wanted) {
         hal_system_set_clock_mhz(wanted);
     }
@@ -618,7 +627,10 @@ static void start_slide(Screen *leaving, int depth_before, uint32_t now_ms)
     if (top_screen() == leaving) {
         return;
     }
-    uint32_t duration = settings_animation_ms(app.settings.settings.options, SLIDE_DURATION_MS);
+    uint32_t duration =
+        app.settings.settings.power_mode == POWER_MODE_BATTERY_SAVER
+            ? 0
+            : settings_animation_ms(app.settings.settings.options, SLIDE_DURATION_MS);
     app.leaving = leaving;
     app.frame_stable = false;
     app.full_render = true;
@@ -1092,7 +1104,8 @@ static bool status_bar_differs(const StatusBarState *first, const StatusBarState
 static void render_frame(void)
 {
     uint32_t now_ms = hal_clock_milliseconds();
-    bool animations = settings_animations_on(app.settings.settings.options);
+    bool animations = settings_animations_on(app.settings.settings.options) &&
+                      app.settings.settings.power_mode != POWER_MODE_BATTERY_SAVER;
     marquee_set_enabled(animations);
     uint32_t started_us = hal_clock_microseconds();
     app.send_us = 0;

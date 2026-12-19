@@ -8,6 +8,7 @@
 #include "engine/favorites_store.h"
 #include "engine/player.h"
 #include "library/library.h"
+#include "settings/settings.h"
 #include "ui/screen.h"
 #include "ui/theme.h"
 #include "ui/toast.h"
@@ -48,6 +49,7 @@ typedef struct CoverFlowConfig {
     BrowsePool *browse;
     Player *player;
     const uint8_t *options;
+    const PowerMode *power_mode;
 } CoverFlowConfig;
 
 typedef struct CoverFlowScreen {

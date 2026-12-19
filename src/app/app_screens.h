@@ -15,6 +15,7 @@
 #include "screens/cover_flow_screen.h"
 #include "screens/equalizer_screen.h"
 #include "screens/now_playing_screen.h"
+#include "screens/power_modes_screen.h"
 #include "screens/test_pattern_screen.h"
 #include "screens/up_next_screen.h"
 #include "settings/settings.h"
@@ -71,6 +72,7 @@ typedef struct AppScreens {
     TestPatternScreen test_pattern;
     EqualizerScreen equalizer;
     FoldersScreen folders;
+    PowerModesScreen power_modes;
     ClockOption clock;
     Core1AccelOption core1_accel;
     MenuItem home_items[HOME_ITEM_COUNT];

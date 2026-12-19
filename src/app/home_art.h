@@ -7,6 +7,7 @@
 #include "engine/library_store.h"
 #include "engine/player.h"
 #include "gfx/canvas.h"
+#include "settings/settings.h"
 #include "ui/theme.h"
 
 enum {
@@ -22,6 +23,7 @@ typedef struct HomeArt {
     Player *player;
     const Theme *theme;
     const uint8_t *options;
+    const PowerMode *power_mode;
     const char *notice;
     bool cycling;
     bool searching;

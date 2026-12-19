@@ -290,6 +290,11 @@ echo_add_unit_test(NAME test_test_pattern_screen
     LIBRARIES echo_app echo_library_scan
     PRIVATE_INCLUDES ${PROJECT_SOURCE_DIR}/src/app
 )
+echo_add_unit_test(NAME test_power_modes_screen
+    SOURCES app/test_power_modes_screen.c app/fake_hal.c
+    LIBRARIES echo_app echo_library_scan
+    PRIVATE_INCLUDES ${PROJECT_SOURCE_DIR}/src/app
+)
 
 foreach(device_test audio_math backlight image_date battery_gauge watchdog panic_text stall_watch card_write core1_control start_record stack_mark dac_sequence dma_loop flac_accel jack_sense key_ladder key_scanner msc np_faces_gate panel pcf8563 pll sd_card sleep_meter stream_drift tick_clock updater usb_audio usb_audio_sink usb_device usb_fallback wav_source vbus_debounce wheel_decoder)
     echo_add_unit_test(NAME test_${device_test}

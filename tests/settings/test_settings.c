@@ -14,7 +14,7 @@ enum {
     OPTIONS_FIELD = 20,
     V8_CHECKSUM_FIELD = 28,
     V9_CHECKSUM_FIELD = 44,
-    CURRENT_VERSION = 12,
+    CURRENT_VERSION = 13,
     CURRENT_CHECKSUM_FIELD = 56,
     V11_CHECKSUM_FIELD = 46,
     V11_FILE_SIZE = 50,
@@ -423,6 +423,7 @@ static void check_same_values(const Settings *expected, const Settings *actual)
     CHECK_EQUAL(expected->shuffle, actual->shuffle);
     CHECK_EQUAL(expected->repeat, actual->repeat);
     CHECK_EQUAL(expected->volume, actual->volume);
+    CHECK_EQUAL(expected->power_mode, actual->power_mode);
     CHECK_EQUAL(expected->auto_off, actual->auto_off);
     CHECK_EQUAL(expected->usb_mode, actual->usb_mode);
     CHECK_EQUAL(expected->dac_volume, actual->dac_volume);
@@ -481,7 +482,27 @@ static void the_animation_speed_scales_animation_times(void)
     CHECK(settings_animations_on(NULL));
 }
 
-static void a_version_12_file_is_56_bytes_with_the_checksum_at_the_end(void)
+static void the_power_mode_round_trips_and_old_files_choose_normal(void)
+{
+    Settings settings = custom_settings();
+    settings.power_mode = POWER_MODE_MAX_PERFORMANCE;
+    uint8_t bytes[SETTINGS_FILE_SIZE];
+    settings_encode(&settings, bytes);
+    Settings decoded;
+    CHECK(settings_decode(bytes, sizeof bytes, &decoded));
+    CHECK_EQUAL(POWER_MODE_MAX_PERFORMANCE, decoded.power_mode);
+    settings.power_mode = POWER_MODE_BATTERY_SAVER;
+    settings_encode(&settings, bytes);
+    CHECK(settings_decode(bytes, sizeof bytes, &decoded));
+    CHECK_EQUAL(POWER_MODE_BATTERY_SAVER, decoded.power_mode);
+    bytes[VERSION_FIELD] = 12;
+    bytes[46] &= 31;
+    put_checksum(bytes, CURRENT_CHECKSUM_FIELD);
+    CHECK(settings_decode(bytes, sizeof bytes, &decoded));
+    CHECK_EQUAL(POWER_MODE_NORMAL, decoded.power_mode);
+}
+
+static void a_version_13_file_is_56_bytes_with_the_checksum_at_the_end(void)
 {
     Settings settings = settings_with_every_option_at_its_top();
     uint8_t bytes[SETTINGS_FILE_SIZE];
@@ -491,7 +512,7 @@ static void a_version_12_file_is_56_bytes_with_the_checksum_at_the_end(void)
     CHECK_EQUAL(ANIMATION_OFF, bytes[OPTIONS_FIELD + OPTION_ANIMATION_SPEED]);
     CHECK_EQUAL(1, bytes[OPTIONS_FIELD + OPTION_LISTEN_HISTORY]);
     CHECK_EQUAL(NP_FACE_OPTION_SLOTS - 1, bytes[NOW_PLAYING_FACE_FIELD]);
-    CHECK_EQUAL(3, bytes[46]);
+    CHECK_EQUAL(35, bytes[46]);
     CHECK_EQUAL(SETTINGS_DEFAULT_SAFE_START_VOLUME, bytes[47]);
     CHECK_EQUAL(0, bytes[48]);
     uint32_t checksum = hash_update(HASH_START, bytes, CURRENT_CHECKSUM_FIELD);
@@ -555,7 +576,7 @@ static void the_new_fields_survive_a_round_trip(void)
     put_checksum(bytes, CURRENT_CHECKSUM_FIELD);
     CHECK(!settings_decode(bytes, sizeof bytes, &decoded));
     settings_encode(&settings, bytes);
-    bytes[46] = 32;
+    bytes[46] = 96;
     put_checksum(bytes, CURRENT_CHECKSUM_FIELD);
     CHECK(!settings_decode(bytes, sizeof bytes, &decoded));
 }
@@ -771,7 +792,8 @@ int main(void)
         TEST_CASE(the_new_options_are_saved_and_read_back),
         TEST_CASE(the_new_options_default_to_their_first_choice),
         TEST_CASE(the_animation_speed_scales_animation_times),
-        TEST_CASE(a_version_12_file_is_56_bytes_with_the_checksum_at_the_end),
+        TEST_CASE(the_power_mode_round_trips_and_old_files_choose_normal),
+        TEST_CASE(a_version_13_file_is_56_bytes_with_the_checksum_at_the_end),
         TEST_CASE(a_version_11_file_keeps_its_values_and_uses_the_new_defaults),
         TEST_CASE(safe_start_volume_caps_the_starting_volume),
         TEST_CASE(the_new_fields_survive_a_round_trip),

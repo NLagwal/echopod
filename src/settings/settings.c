@@ -5,7 +5,8 @@
 #include "core/hash.h"
 
 enum {
-    VERSION = 12,
+    VERSION = 13,
+    POWER_MODE_VERSION = 13,
     FIRST_VERSION = 1,
     AUTO_OFF_VERSION = 2,
     USB_MODE_VERSION = 3,
@@ -43,6 +44,10 @@ enum {
     V11_CHECKSUM_FIELD = 46,
     SAFE_VOLUME_FIELD = 46,
     SAFE_LEVEL_FIELD = 47,
+    POWER_MODE_SHIFT = 5,
+    POWER_MODE_MASK = 3,
+    SAFE_VOLUME_MAX_OLD = 31,
+    SAFE_VOLUME_MAX_NEW = 95,
     BUTTON_ACTIONS_FIELD = SETTINGS_BUTTONS_FIELD,
     CHECKSUM_FIELD = SETTINGS_FILE_SIZE - 4,
     DEFAULT_BRIGHTNESS = 7,
@@ -127,6 +132,7 @@ Settings settings_defaults(void)
         .rewind_on_resume = true,
         .crossfeed = 0,
         .fade_transitions = false,
+        .power_mode = POWER_MODE_NORMAL,
         .options = {[OPTION_TRANSITION_LENGTH] = SETTINGS_DEFAULT_TRANSITION_LENGTH},
     };
 }
@@ -277,7 +283,8 @@ void settings_encode(const Settings *settings, uint8_t *bytes)
     bytes[SAFE_VOLUME_FIELD] =
         (uint8_t)((settings->safe_start_volume ? 1 : 0) | (settings->rewind_on_resume ? 2 : 0) |
                   (uint8_t)((settings->crossfeed & 3u) << 2) |
-                  (settings->fade_transitions ? 16 : 0));
+                  (settings->fade_transitions ? 16 : 0) |
+                  (uint8_t)((settings->power_mode & POWER_MODE_MASK) << POWER_MODE_SHIFT));
     bytes[SAFE_LEVEL_FIELD] = settings->safe_start_volume_level;
     for (int index = 0; index < PLAYBACK_BUTTON_COUNT; index++) {
         bytes[BUTTON_ACTIONS_FIELD + index] =
@@ -334,8 +341,12 @@ static bool values_valid(const uint8_t *bytes)
             ((bytes[DAC_FIELD] >> FILTER_SHIFT) < DAC_FILTER_COUNT &&
              (bytes[DAC_FIELD] & BALANCE_MASK) < SETTINGS_BALANCE_STEPS)) &&
            (bytes[VERSION_FIELD] < EXTENDED_VERSION ||
-            (bytes[SAFE_VOLUME_FIELD] <= 31 && bytes[SAFE_LEVEL_FIELD] <= SETTINGS_VOLUME_MAX &&
-             button_actions_valid(bytes))) &&
+            (((bytes[VERSION_FIELD] < POWER_MODE_VERSION
+                   ? bytes[SAFE_VOLUME_FIELD] <= SAFE_VOLUME_MAX_OLD
+                   : bytes[SAFE_VOLUME_FIELD] <= SAFE_VOLUME_MAX_NEW &&
+                         ((bytes[SAFE_VOLUME_FIELD] >> POWER_MODE_SHIFT) & POWER_MODE_MASK) <
+                             POWER_MODE_COUNT)) &&
+             bytes[SAFE_LEVEL_FIELD] <= SETTINGS_VOLUME_MAX && button_actions_valid(bytes))) &&
            options_valid(bytes);
 }
 
@@ -380,6 +391,10 @@ bool settings_decode(const uint8_t *bytes, uint32_t length, Settings *settings)
                          : (uint8_t)((bytes[SAFE_VOLUME_FIELD] >> 2) & 3u),
         .fade_transitions =
             bytes[VERSION_FIELD] < EXTENDED_VERSION ? false : (bytes[SAFE_VOLUME_FIELD] & 16) != 0,
+        .power_mode =
+            bytes[VERSION_FIELD] < POWER_MODE_VERSION
+                ? POWER_MODE_NORMAL
+                : (PowerMode)((bytes[SAFE_VOLUME_FIELD] >> POWER_MODE_SHIFT) & POWER_MODE_MASK),
     };
     if (bytes[VERSION_FIELD] >= EXTENDED_VERSION) {
         __builtin_memcpy(settings->button_actions, bytes + BUTTON_ACTIONS_FIELD,

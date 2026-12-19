@@ -693,7 +693,9 @@ static void update(void *context, uint32_t now_ms)
     CoverFlowScreen *flow = context;
     int32_t target = (int32_t)flow->target * COVER_FLOW_ONE;
     uint32_t time_constant_ms =
-        settings_animation_ms(flow->config.options, COVER_FLOW_TIME_CONSTANT_MS);
+        flow->config.power_mode != NULL && *flow->config.power_mode == POWER_MODE_BATTERY_SAVER
+            ? 0
+            : settings_animation_ms(flow->config.options, COVER_FLOW_TIME_CONSTANT_MS);
     flow->position =
         time_constant_ms == 0
             ? target

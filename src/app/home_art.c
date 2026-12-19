@@ -97,7 +97,8 @@ void home_art_update(void *context, uint32_t now_ms)
         forget_album(art);
     } else if (playing_album(art, &album)) {
         follow_playing(art, album);
-    } else if (art->covers->available && settings_animations_on(art->options)) {
+    } else if (art->covers->available && settings_animations_on(art->options) &&
+               (art->power_mode == NULL || *art->power_mode != POWER_MODE_BATTERY_SAVER)) {
         cycle(art, count, now_ms);
     }
     art->has_album = art->chosen;

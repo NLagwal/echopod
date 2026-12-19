@@ -114,6 +114,13 @@ enum {
     COVER_FLOW_THREE_COVERS
 };
 
+typedef enum PowerMode {
+    POWER_MODE_BATTERY_SAVER,
+    POWER_MODE_NORMAL,
+    POWER_MODE_MAX_PERFORMANCE,
+    POWER_MODE_COUNT
+} PowerMode;
+
 typedef enum AnimationSpeed {
     ANIMATION_NORMAL,
     ANIMATION_SLOWER,
@@ -276,6 +283,7 @@ typedef struct Settings {
     bool rewind_on_resume;
     uint8_t crossfeed;
     bool fade_transitions;
+    PowerMode power_mode;
     uint8_t button_actions[PLAYBACK_BUTTON_COUNT];
     uint8_t options[SETTINGS_OPTION_COUNT];
 } Settings;

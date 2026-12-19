@@ -18,6 +18,7 @@ add_library(echo_app STATIC
     screens/folders_screen.c
     screens/font_sample_screen.c
     screens/now_playing_screen.c
+    screens/power_modes_screen.c
     screens/up_next_screen.c
     screens/stopwatch_screen.c
     screens/test_pattern_screen.c
@@ -25,6 +26,9 @@ add_library(echo_app STATIC
 target_include_directories(echo_app PRIVATE .)
 if(CMAKE_CROSSCOMPILING)
     target_compile_definitions(echo_app PRIVATE ECHO_RESIDENT_TABLES ECHO_STARTUP_SECTIONS)
+endif()
+if(ECHO_RELEASE)
+    target_compile_definitions(echo_app PRIVATE ECHO_RELEASE=1)
 endif()
 target_link_libraries(echo_app
     PUBLIC echo_engine echo_core echo_gfx echo_ui echo_fonts echo_library echo_playback echo_np_faces echo_settings echo_sound echo_hal
