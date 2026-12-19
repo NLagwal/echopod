@@ -94,6 +94,8 @@ static bool paused_before_clock_change;
 static uint32_t position_before_clock_change;
 static AudioEngine engine;
 static EqualizerCurve equalizer_curve;
+static uint8_t crossfeed_level;
+static uint32_t transition_ms;
 static DmaItem items[RING_BLOCKS];
 typedef struct TrackFile {
     HalFile open;
@@ -421,6 +423,8 @@ static void ensure_engine(void)
     audio_engine_init(
         &engine, (AudioEngineConfig){.source = source, .ring = ring(), .ring_words = RING_WORDS});
     audio_engine_set_equalizer(&engine, &equalizer_curve);
+    audio_engine_set_crossfeed(&engine, crossfeed_level);
+    audio_engine_set_transition(&engine, transition_ms);
     engine_ready = true;
 }
 
@@ -854,6 +858,22 @@ void hal_audio_set_output(HalAudioOutput output)
 {
     output_setting = output;
     apply_volume();
+}
+
+void hal_audio_set_crossfeed(uint8_t level)
+{
+    crossfeed_level = level <= 2 ? level : 0;
+    if (engine_ready) {
+        audio_engine_set_crossfeed(&engine, crossfeed_level);
+    }
+}
+
+void hal_audio_set_transition(bool enabled, uint8_t tenths)
+{
+    transition_ms = enabled ? (uint32_t)tenths * 100u : 0;
+    if (engine_ready) {
+        audio_engine_set_transition(&engine, transition_ms);
+    }
 }
 
 void hal_audio_set_equalizer(const EqualizerCurve *curve)

@@ -88,6 +88,9 @@ typedef struct ScriptedSource {
     int releases;
     int closes;
     uint32_t rate;
+    uint32_t total_samples;
+    uint32_t first_sample;
+    bool advance;
     bool equalized;
     uint8_t filtered;
 } ScriptedSource;
@@ -100,8 +103,11 @@ static bool scripted_open(void *context, const char *path, uint32_t start_ms, Au
     (void)start_ms;
     const ScriptedSource *source_state = context;
     uint32_t rate = source_state->rate == 0 ? 44100 : source_state->rate;
-    *track = (AudioTrackInfo){
-        .stream = {.sample_rate = rate, .channels = 2, .bits_per_sample = 16, .max_block = 16}};
+    *track = (AudioTrackInfo){.stream = {.sample_rate = rate,
+                                         .channels = 2,
+                                         .bits_per_sample = 16,
+                                         .max_block = 16,
+                                         .total_samples = source_state->total_samples}};
     return true;
 }
 
@@ -118,11 +124,14 @@ static AudioFrameResult scripted_next(void *context, AudioFrame *frame)
     source_state->frames_left--;
     *frame = (AudioFrame){.left = source_state->left,
                           .right = source_state->right,
-                          .first_sample = 0,
+                          .first_sample = source_state->first_sample,
                           .samples = 16,
                           .bits = 16,
                           .equalized = source_state->equalized,
                           .filtered = source_state->filtered};
+    if (source_state->advance) {
+        source_state->first_sample += 16;
+    }
     return AUDIO_FRAME_READY;
 }
 
@@ -758,6 +767,50 @@ static void the_position_keeps_counting_past_two_to_the_31st_frames(void)
     CHECK_EQUAL(SECONDS * MILLISECONDS, audio_engine_status(&engine).position_ms);
 }
 
+static void crossfeed_mixes_channels_and_off_leaves_them(void)
+{
+    start_scripted_engine(0, 1);
+    CHECK(audio_engine_play(&engine, "crossfeed", 0, 3));
+    audio_engine_pump(&engine, 0);
+    uint32_t dry_left = ring[0];
+    uint32_t dry_right = ring[1];
+    start_scripted_engine(0, 1);
+    audio_engine_set_crossfeed(&engine, 1);
+    CHECK(audio_engine_play(&engine, "crossfeed", 0, 3));
+    audio_engine_pump(&engine, 0);
+    CHECK(ring[15 * 2] != dry_left || ring[15 * 2 + 1] != dry_right);
+    CHECK(ring[15 * 2] != 0 && ring[15 * 2 + 1] != 0);
+}
+
+static void a_transition_fades_in_and_out(void)
+{
+    start_scripted_engine(0, 1);
+    scripted.total_samples = 88200;
+    scripted.advance = true;
+    audio_engine_set_transition(&engine, 1000);
+    CHECK(audio_engine_play(&engine, "fade", 0, 4));
+    engine.transition_start = true;
+    audio_engine_pump(&engine, 0);
+    int32_t faded_left = (int32_t)ring[0];
+    start_scripted_engine(0, 1);
+    scripted.total_samples = 88200;
+    scripted.advance = true;
+    CHECK(audio_engine_play(&engine, "fade", 0, 4));
+    audio_engine_pump(&engine, 0);
+    CHECK(faded_left < (int32_t)ring[0]);
+    CHECK(faded_left >= 0);
+    start_scripted_engine(0, 1);
+    scripted.total_samples = 88200;
+    scripted.first_sample = 88200 - 16;
+    scripted.advance = true;
+    audio_engine_set_transition(&engine, 1000);
+    CHECK(audio_engine_play(&engine, "fade", 0, 4));
+    audio_engine_pump(&engine, 0);
+    int32_t end_left = (int32_t)ring[15 * 2];
+    CHECK(end_left >= 0);
+    CHECK(end_left < (16 << 16));
+}
+
 int main(void)
 {
     static const TestCase cases[] = {
@@ -769,6 +822,8 @@ int main(void)
         TEST_CASE(what_the_dma_played_is_silenced_so_a_late_lap_plays_nothing_old),
         TEST_CASE(every_decoded_frame_is_counted),
         TEST_CASE(playing_fills_the_ring_with_the_track),
+        TEST_CASE(crossfeed_mixes_channels_and_off_leaves_them),
+        TEST_CASE(a_transition_fades_in_and_out),
         TEST_CASE(the_equalizer_shapes_what_the_main_core_decodes),
         TEST_CASE(frames_core_1_already_equalized_pass_straight_through),
         TEST_CASE(the_main_core_equalizes_the_right_channel_core_1_left),

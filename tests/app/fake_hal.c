@@ -55,6 +55,9 @@ typedef struct FakeAudio {
     HalAudioOutput output;
     EqualizerCurve equalizer;
     int equalizer_changes;
+    uint8_t crossfeed;
+    bool transition_on;
+    uint8_t transition_tenths;
     int refused_plays;
     HalAudioJack jack;
     HalAudioRefusal refusal;
@@ -693,6 +696,32 @@ int fake_hal_equalizer_changes(void)
     return fake.audio.equalizer_changes;
 }
 
+void hal_audio_set_crossfeed(uint8_t level)
+{
+    fake.audio.crossfeed = level;
+}
+
+void hal_audio_set_transition(bool enabled, uint8_t tenths)
+{
+    fake.audio.transition_on = enabled;
+    fake.audio.transition_tenths = tenths;
+}
+
+uint8_t fake_hal_crossfeed(void)
+{
+    return fake.audio.crossfeed;
+}
+
+bool fake_hal_transition_on(void)
+{
+    return fake.audio.transition_on;
+}
+
+uint8_t fake_hal_transition_tenths(void)
+{
+    return fake.audio.transition_tenths;
+}
+
 int fake_hal_audio_gain(void)
 {
     return (int)fake.audio.gain;
@@ -935,8 +964,7 @@ const uint8_t *fake_hal_file_bytes(const char *path, uint32_t *size)
 const uint8_t *fake_hal_written_bytes(const char *path, uint32_t *size)
 {
     for (int index = 0; index < FILE_CAPACITY; index++) {
-        if (fake.written[index].path[0] != '\0' &&
-            strcmp(fake.written[index].path, path) == 0) {
+        if (fake.written[index].path[0] != '\0' && strcmp(fake.written[index].path, path) == 0) {
             *size = fake.written[index].size;
             return fake.written[index].bytes;
         }

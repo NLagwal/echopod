@@ -56,6 +56,9 @@ enum {
     SETTINGS_FIRST_GROUP_INDEX = 4,
     SOUND_GAIN_ROW = 0,
     SOUND_REPLAY_GAIN_ROW = 4,
+    SOUND_CROSSFEED_ROW = 7,
+    SOUND_TRANSITIONS_ROW = 8,
+    SOUND_TRANSITION_LENGTH_ROW = 9,
     DISPLAY_THEME_ROW = 0,
     DISPLAY_ACCENT_ROW = 1,
     DISPLAY_HIGHLIGHT_ROW = 2,
@@ -2675,6 +2678,29 @@ static void holding_menu_opens_settings_once(void)
     CHECK(title_is("Settings"));
 }
 
+static void crossfeed_and_transitions_reach_the_audio_hal(void)
+{
+    start_app_with_library();
+    open_setting(SETTINGS_SOUND, SOUND_CROSSFEED_ROW);
+    CHECK(title_is("Crossfeed"));
+    move_down(2);
+    tap(KEY_PLAY);
+    CHECK_EQUAL(2, fake_hal_crossfeed());
+    move_down(1);
+    tap(KEY_PLAY);
+    CHECK(title_is("Transitions"));
+    move_down(1);
+    tap(KEY_PLAY);
+    CHECK(fake_hal_transition_on());
+    CHECK_EQUAL(15, fake_hal_transition_tenths());
+    move_down(1);
+    tap(KEY_PLAY);
+    CHECK(title_is("Transition length"));
+    move_down(1);
+    tap(KEY_PLAY);
+    CHECK_EQUAL(20, fake_hal_transition_tenths());
+}
+
 static void the_light_theme_lightens_the_screens_and_keeps_the_accent(void)
 {
     start_app_with_library();
@@ -4331,6 +4357,7 @@ int main(void)
         TEST_CASE(the_replay_gain_setting_reaches_the_audio_driver),
         TEST_CASE(settings_and_its_groups_keep_their_selected_rows),
         TEST_CASE(holding_menu_opens_settings_once),
+        TEST_CASE(crossfeed_and_transitions_reach_the_audio_hal),
         TEST_CASE(the_light_theme_lightens_the_screens_and_keeps_the_accent),
         TEST_CASE(the_dark_and_light_themes_keep_every_colour),
         TEST_CASE(every_theme_redraws_the_screen_in_its_own_background),

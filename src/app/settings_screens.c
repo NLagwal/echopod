@@ -24,8 +24,8 @@ enum {
     MILLISECONDS_PER_MINUTE = 60000,
     SAFE_VOLUME_STEP = 5
 };
-static const char *const SAFE_VOLUME_LEVELS[SAFE_VOLUME_OPTION_COUNT] = {
-    "", "10", "15", "20", "25", "30", "35", "40"};
+static const char *const SAFE_VOLUME_LEVELS[SAFE_VOLUME_OPTION_COUNT] = {"",   "10", "15", "20",
+                                                                         "25", "30", "35", "40"};
 static const StringId BACKUP_OPTIONS[2] = {STR_BACK_UP, STR_RESTORE};
 static int no_mark(const void *context)
 {
@@ -78,8 +78,16 @@ ECHO_RESIDENT static const StringId LANGUAGE_OPTIONS[] = {
     STR_LANGUAGE_EN, STR_LANGUAGE_DE, STR_LANGUAGE_NL, STR_LANGUAGE_SV, STR_LANGUAGE_DA,
     STR_LANGUAGE_NO, STR_LANGUAGE_ES, STR_LANGUAGE_FR, STR_LANGUAGE_RU};
 ECHO_RESIDENT static const Language LANGUAGE_VALUES[] = {
-    LANGUAGE_ENGLISH, LANGUAGE_GERMAN, LANGUAGE_DUTCH, LANGUAGE_SWEDISH, LANGUAGE_DANISH,
+    LANGUAGE_ENGLISH,   LANGUAGE_GERMAN,  LANGUAGE_DUTCH,  LANGUAGE_SWEDISH, LANGUAGE_DANISH,
     LANGUAGE_NORWEGIAN, LANGUAGE_SPANISH, LANGUAGE_FRENCH, LANGUAGE_RUSSIAN};
+ECHO_RESIDENT static const StringId CROSSFEED_OPTIONS[CROSSFEED_LEVEL_COUNT] = {
+    STR_OFF, STR_SETTINGS_CROSSFEED_LOW, STR_SETTINGS_CROSSFEED_MEDIUM,
+    STR_SETTINGS_CROSSFEED_HIGH};
+ECHO_RESIDENT static const StringId TRANSITION_OPTIONS[2] = {STR_OFF, STR_SETTINGS_TRANSITION_FADE};
+ECHO_RESIDENT static const StringId TRANSITION_LENGTH_OPTIONS[TRANSITION_LENGTH_OPTION_COUNT] = {
+    STR_SETTINGS_SECONDS_0_5, STR_SETTINGS_SECONDS_1, STR_SETTINGS_SECONDS_1_5,
+    STR_SETTINGS_SECONDS_2,   STR_SETTINGS_SECONDS_3, STR_SETTINGS_SECONDS_4,
+    STR_SETTINGS_SECONDS_6};
 ECHO_RESIDENT static const StringId SHOWN_OPTIONS[2] = {STR_ON, STR_OFF};
 ECHO_RESIDENT static const StringId SWITCH_OPTIONS[2] = {STR_OFF, STR_ON};
 ECHO_RESIDENT static const StringId REPLAY_GAIN_OPTIONS[REPLAY_GAIN_COUNT] = {
@@ -114,9 +122,8 @@ ECHO_RESIDENT static const StringId THEME_OPTIONS[THEME_COUNT] = {
 ECHO_RESIDENT static const StringId STATUS_BAR_OPTIONS[2] = {STR_SETTINGS_STANDARD,
                                                              STR_SETTINGS_LARGE};
 ECHO_RESIDENT static const StringId POWER_ON_OPTIONS[2] = {STR_SETTINGS_PRESS, STR_SETTINGS_HOLD};
-ECHO_RESIDENT static const StringId USB_MODE_OPTIONS[USB_MODE_COUNT] = {STR_SETTINGS_STORAGE,
-                                                                        STR_SETTINGS_DAC,
-                                                                        STR_SETTINGS_MTP};
+ECHO_RESIDENT static const StringId USB_MODE_OPTIONS[USB_MODE_COUNT] = {
+    STR_SETTINGS_STORAGE, STR_SETTINGS_DAC, STR_SETTINGS_MTP};
 static const StringId USB_MODE_MESSAGES[USB_MODE_COUNT] = {
     STR_SETTINGS_USB_DRIVES, STR_SETTINGS_USB_SOUND, STR_SETTINGS_USB_MTP};
 
@@ -359,7 +366,8 @@ static void choose_slot(void *context, int index)
     const SettingChoice *choice = context;
     SettingsContext *settings = &list_screens->context;
     *option_of(choice) = (uint8_t)index;
-    if (choice->slot - 1 == OPTION_USB_PROMPT || choice->slot - 1 == OPTION_REPLAY_GAIN) {
+    if (choice->slot - 1 == OPTION_USB_PROMPT || choice->slot - 1 == OPTION_REPLAY_GAIN ||
+        choice->slot - 1 == OPTION_TRANSITION_LENGTH) {
         apply_and_save(settings);
     } else {
         save(settings);
@@ -367,7 +375,8 @@ static void choose_slot(void *context, int index)
 }
 
 #define OPTION_CHOICE(title, options, option)                                                      \
-    {title, options, NULL, (uint8_t)(sizeof options / sizeof options[0]), (uint8_t)(option + 1), NULL, NULL, NULL}
+    {title, options, NULL, (uint8_t)(sizeof options / sizeof options[0]), (uint8_t)(option + 1),   \
+     NULL,  NULL,    NULL}
 static int current_safe_volume(const void *context)
 {
     const Settings *settings = settings_of(context);
@@ -391,6 +400,28 @@ static const char *describe_safe_volume(int current)
 {
     return current == 0 ? i18n_text(STR_OFF) : SAFE_VOLUME_LEVELS[current];
 }
+static int current_crossfeed(const void *context)
+{
+    return settings_of(context)->crossfeed;
+}
+
+static void choose_crossfeed(void *context, int index)
+{
+    editable_settings(context)->crossfeed = (uint8_t)(index & 3);
+    apply_and_save(context);
+}
+
+static int current_transitions(const void *context)
+{
+    return settings_of(context)->fade_transitions ? 1 : 0;
+}
+
+static void choose_transitions(void *context, int index)
+{
+    editable_settings(context)->fade_transitions = index != 0;
+    apply_and_save(context);
+}
+
 static int current_rewind(const void *context)
 {
     return settings_of(context)->rewind_on_resume ? 1 : 0;
@@ -407,8 +438,8 @@ static void choose_rewind(void *context, int index)
 ECHO_RESIDENT static const SettingChoice CHOICES[SETTINGS_CHOICE_COUNT] = {
     {STR_SETTINGS_SHUFFLE, SHUFFLE_OPTIONS, NULL, SHUFFLE_MODE_COUNT, 0, current_shuffle,
      choose_shuffle, NULL},
-    {STR_SETTINGS_REPEAT, REPEAT_OPTIONS, NULL, REPEAT_MODE_COUNT, 0, current_repeat,
-     choose_repeat, NULL},
+    {STR_SETTINGS_REPEAT, REPEAT_OPTIONS, NULL, REPEAT_MODE_COUNT, 0, current_repeat, choose_repeat,
+     NULL},
     {STR_SETTINGS_SLEEP_TIMER, SLEEP_OPTIONS, NULL, SLEEP_TIMER_OPTION_COUNT, 0, current_sleep,
      choose_sleep, NULL},
     {STR_SETTINGS_AUTO_OFF, AUTO_OFF_OPTIONS, NULL, AUTO_OFF_OPTION_COUNT, 0, current_auto_off,
@@ -417,15 +448,15 @@ ECHO_RESIDENT static const SettingChoice CHOICES[SETTINGS_CHOICE_COUNT] = {
      current_timeout, choose_timeout, NULL},
     {STR_SETTINGS_BRIGHTNESS, NULL, BRIGHTNESS_OPTIONS, BRIGHTNESS_LEVEL_COUNT, 0,
      current_brightness, choose_brightness, NULL},
-    {STR_SETTINGS_ORIENTATION, ORIENTATION_OPTIONS, NULL, ORIENTATION_COUNT, 0,
-     current_orientation, choose_orientation, NULL},
+    {STR_SETTINGS_ORIENTATION, ORIENTATION_OPTIONS, NULL, ORIENTATION_COUNT, 0, current_orientation,
+     choose_orientation, NULL},
     {STR_SETTINGS_GAIN, GAIN_OPTIONS, NULL, GAIN_LEVEL_COUNT, 0, current_gain, choose_gain, NULL},
-    {STR_SETTINGS_FILTER, NULL, FILTER_OPTIONS, DAC_FILTER_COUNT, 0, current_filter,
-     choose_filter, NULL},
+    {STR_SETTINGS_FILTER, NULL, FILTER_OPTIONS, DAC_FILTER_COUNT, 0, current_filter, choose_filter,
+     NULL},
     {STR_SETTINGS_BALANCE, NULL, BALANCE_OPTIONS, SETTINGS_BALANCE_STEPS, 0, current_balance,
      choose_balance, NULL},
-    {STR_SETTINGS_OUTPUT, OUTPUT_OPTIONS, NULL, OUTPUT_JACK_COUNT, 0, current_output,
-     choose_output, describe_output},
+    {STR_SETTINGS_OUTPUT, OUTPUT_OPTIONS, NULL, OUTPUT_JACK_COUNT, 0, current_output, choose_output,
+     describe_output},
     {STR_SETTINGS_START_SCREEN, START_OPTIONS, NULL, START_SCREEN_COUNT, 0, current_start,
      choose_start, NULL},
     {STR_SETTINGS_USB_MODE, USB_MODE_OPTIONS, NULL, USB_MODE_COUNT, 0, current_usb_mode,
@@ -453,9 +484,15 @@ ECHO_RESIDENT static const SettingChoice CHOICES[SETTINGS_CHOICE_COUNT] = {
     OPTION_CHOICE(STR_SETTINGS_REPLAY_GAIN, REPLAY_GAIN_OPTIONS, OPTION_REPLAY_GAIN),
     OPTION_CHOICE(STR_SETTINGS_PLAY_MODE_ICONS, SWITCH_OPTIONS, OPTION_PLAY_MODE_ICONS),
     {STR_REWIND_ON_RESUME, SWITCH_OPTIONS, NULL, 2, 0, current_rewind, choose_rewind, NULL},
-    {STR_SETTINGS_SAFE_START_VOLUME, NULL, NULL, SAFE_VOLUME_OPTION_COUNT, 0,
-     current_safe_volume, choose_safe_volume, describe_safe_volume},
+    {STR_SETTINGS_SAFE_START_VOLUME, NULL, NULL, SAFE_VOLUME_OPTION_COUNT, 0, current_safe_volume,
+     choose_safe_volume, describe_safe_volume},
     {STR_SETTINGS_BACKUP, BACKUP_OPTIONS, NULL, 2, 0, no_mark, backup_choose, NULL},
+    {STR_SETTINGS_CROSSFEED, CROSSFEED_OPTIONS, NULL, CROSSFEED_LEVEL_COUNT, 0, current_crossfeed,
+     choose_crossfeed, NULL},
+    {STR_SETTINGS_TRANSITIONS, TRANSITION_OPTIONS, NULL, 2, 0, current_transitions,
+     choose_transitions, NULL},
+    {STR_SETTINGS_TRANSITION_LENGTH, TRANSITION_LENGTH_OPTIONS, NULL,
+     TRANSITION_LENGTH_OPTION_COUNT, (uint8_t)(OPTION_TRANSITION_LENGTH + 1), NULL, NULL, NULL},
 
 };
 
@@ -580,8 +617,7 @@ static const char *choice_value(const void *context)
 {
     const SettingChoice *choice = context;
     const SettingsScreens *screens = list_screens;
-    int current = choice->slot != 0 ? current_slot(choice)
-                                    : choice->current(&screens->context);
+    int current = choice->slot != 0 ? current_slot(choice) : choice->current(&screens->context);
     if (choice->slot - 1 == OPTION_THEME && theme_store_card()) {
         return theme_store_package()->name;
     }
@@ -638,9 +674,8 @@ static const char *about_capacity_value(const void *context)
     return about_capacity;
 }
 
-
 static const char *about_count(const void *context, LibrarySection section, char *output,
-                              size_t capacity)
+                               size_t capacity)
 {
     (void)context;
     const Library *library = list_screens->context.player->library;
@@ -781,6 +816,9 @@ enum {
     CHOICE_REWIND,
     CHOICE_SAFE_VOLUME,
     CHOICE_BACKUP,
+    CHOICE_CROSSFEED,
+    CHOICE_TRANSITIONS,
+    CHOICE_TRANSITION_LENGTH,
     ROW_EQUALIZER = SETTINGS_CHOICE_COUNT,
     ROW_FOLDERS,
     ROW_RESCAN,
@@ -866,8 +904,7 @@ static ScreenAction button_select(void *context, int index)
         return screen_action_none();
     }
     if (index >= 0 && index < BUTTON_ACTION_COUNT) {
-        screens->context.store->settings.button_actions[screens->buttons.selected] =
-            (uint8_t)index;
+        screens->context.store->settings.button_actions[screens->buttons.selected] = (uint8_t)index;
         save(&screens->context);
     }
     button_show(screens, false);
@@ -923,7 +960,7 @@ static void backup_choose(void *context, int index)
     SettingsContext *settings = context;
     bool ok = index == 0 ? settings_backup_save() : settings_backup_restore();
     StringId text = index == 0 ? (ok ? STR_BACKED_UP : STR_BACKUP_FAILED)
-                              : (ok ? STR_SETTINGS_RESTORED : STR_RESTORE_FAILED);
+                               : (ok ? STR_SETTINGS_RESTORED : STR_RESTORE_FAILED);
     toast_show(settings->toast, i18n_text(text), hal_clock_milliseconds());
     if (index != 0 && ok) {
         app_reload_settings_files();
@@ -991,6 +1028,9 @@ ECHO_RESIDENT static const uint8_t ROWS[] = {CHOICE_SHUFFLE,
                                              CHOICE_REPLAY_GAIN,
                                              CHOICE_REWIND,
                                              CHOICE_SAFE_VOLUME,
+                                             CHOICE_CROSSFEED,
+                                             CHOICE_TRANSITIONS,
+                                             CHOICE_TRANSITION_LENGTH,
                                              CHOICE_THEME,
                                              CHOICE_ACCENT,
                                              CHOICE_HIGHLIGHT,
@@ -1026,7 +1066,7 @@ ECHO_RESIDENT static const uint8_t ROWS[] = {CHOICE_SHUFFLE,
                                              CHOICE_BACKUP};
 
 enum {
-    SOUND_ROWS = 7,
+    SOUND_ROWS = 10,
     DISPLAY_FIRST = SETTINGS_TOP_COUNT + SOUND_ROWS,
     DISPLAY_ROWS = 10,
     LIBRARY_FIRST = DISPLAY_FIRST + DISPLAY_ROWS,
@@ -1060,6 +1100,10 @@ static bool choice_shown(const void *context)
     if (choice == &CHOICES[CHOICE_ACCENT]) {
         return default_theme_takes_accent(package);
     }
+    if (choice == &CHOICES[CHOICE_TRANSITION_LENGTH]) {
+        const SettingsStore *store = list_screens->context.store;
+        return store != NULL && store->settings.fade_transitions;
+    }
     return choice != &CHOICES[CHOICE_HIGHLIGHT] || default_theme_takes_highlight(package);
 }
 
@@ -1091,12 +1135,8 @@ static MenuItem row_item(SettingsScreens *screens, int row)
                           .opens = true};
     }
     SettingsContext *settings = &screens->context;
-    void *contexts[] = {settings->equalizer,
-                        settings->folders,
-                        settings,
-                        screens,
-                        screens,
-                        screens};
+    void *contexts[] = {
+        settings->equalizer, settings->folders, settings, screens, screens, screens};
     const SettingsLink *link = &LINKS[row - ROW_EQUALIZER];
     return (MenuItem){.label = i18n_text(link->label),
                       .select = link->select,

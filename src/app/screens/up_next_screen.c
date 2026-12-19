@@ -246,11 +246,28 @@ static ScreenAction select_row(void *context, int index)
     return screen_action_pop();
 }
 
+static ScreenAction hold_row(void *context, int index)
+{
+    UpNextScreen *up_next = context;
+    Player *player = up_next->config.player;
+    if (up_next->chapters || kind_of(up_next, index) != ROW_ADDED) {
+        return screen_action_none();
+    }
+    if (player_remove_up_next(player, (uint16_t)(index - 1))) {
+        count_rows(up_next);
+        int last = up_next->count > 0 ? up_next->count - 1 : 0;
+        if (up_next->list.selected > last) {
+            list_view_select(&up_next->list, last, up_next->now_ms);
+        }
+    }
+    return screen_action_none();
+}
+
 static ScreenAction handle_key(void *context, KeyEvent event, uint32_t now_ms)
 {
     UpNextScreen *up_next = context;
     up_next->now_ms = now_ms;
-    ListSelection selection = {.select = select_row, .hold = NULL, .context = up_next};
+    ListSelection selection = {.select = select_row, .hold = hold_row, .context = up_next};
     ScreenAction action = list_navigation_handle(&up_next->list, event, now_ms, selection);
     refresh_rows(up_next);
     return action;

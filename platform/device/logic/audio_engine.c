@@ -12,7 +12,11 @@ enum {
     SAMPLE_MIN = -8388608,
     MILLISECONDS_PER_SECOND = 1000,
     STEP_GAIN_Q16 = 58409,
-    CHUNK_FRAMES = 32
+    CHUNK_FRAMES = 32,
+    FADE_ONE = 1 << 24,
+    FADE_SHIFT = 24,
+    FADE_ROUND = 1 << (FADE_SHIFT - 1),
+    MIN_TRANSITION_SECONDS = 2
 };
 
 static const uint32_t SUPPORTED_RATES[] = {44100, 48000, 88200, 96000, 176400, 192000};
@@ -70,10 +74,51 @@ void audio_engine_set_equalizer(AudioEngine *engine, const EqualizerCurve *curve
     equalizer_set_curve(&engine->equalizer, curve);
 }
 
+static void update_crossfeed_rate(AudioEngine *engine)
+{
+    if (engine->crossfeed_level == 0 || engine->source_rate == 0 ||
+        (engine->crossfeed.level == engine->crossfeed_level &&
+         engine->crossfeed_rate == engine->source_rate)) {
+        return;
+    }
+    crossfeed_design(&engine->crossfeed, engine->crossfeed_level, engine->source_rate);
+    engine->crossfeed_rate = engine->source_rate;
+}
+
+void audio_engine_set_crossfeed(AudioEngine *engine, uint8_t level)
+{
+    uint8_t chosen = level <= 3 ? level : 0;
+    if (engine->crossfeed_level == chosen &&
+        (chosen == 0 || engine->crossfeed_rate == engine->source_rate)) {
+        return;
+    }
+    engine->crossfeed_level = chosen;
+    if (chosen == 0) {
+        engine->crossfeed = (Crossfeed){0};
+        engine->crossfeed_rate = 0;
+        return;
+    }
+    if (engine->source_rate != 0) {
+        crossfeed_design(&engine->crossfeed, chosen, engine->source_rate);
+        engine->crossfeed_rate = engine->source_rate;
+    }
+}
+
+void audio_engine_set_transition(AudioEngine *engine, uint32_t milliseconds)
+{
+    engine->transition_ms = milliseconds;
+    if (milliseconds == 0) {
+        engine->transition_start = false;
+        engine->fade_in_active = false;
+        engine->fade_out_active = false;
+    }
+}
+
 static void use_output_rate(AudioEngine *engine)
 {
     engine->output_rate = engine->decode_rate;
     equalizer_set_rate(&engine->equalizer, engine->source_rate);
+    update_crossfeed_rate(engine);
 }
 
 static void release_frame(AudioEngine *engine)
@@ -152,6 +197,9 @@ static void reset_positions(AudioEngine *engine)
     engine->lead_frames = 0;
     engine->ramp_frames = 0;
     engine->ramp_done = 0;
+    engine->transition_start = false;
+    engine->fade_in_active = false;
+    engine->fade_out_active = false;
 }
 
 static bool start_track(AudioEngine *engine, const char *path, uint32_t start_ms, uint32_t token)
@@ -260,6 +308,9 @@ void audio_engine_stop(AudioEngine *engine)
     engine->state = AUDIO_ENGINE_STOPPED;
     engine->ended = true;
     engine->end_at = engine->produced;
+    engine->transition_start = false;
+    engine->fade_in_active = false;
+    engine->fade_out_active = false;
 }
 
 static int64_t floor_shift(int64_t value, int shift)
@@ -387,6 +438,78 @@ static void ramp_chunk(AudioEngine *engine, int32_t *chunk, uint32_t count)
     }
 }
 
+static int32_t fade_sample(int32_t sample, uint32_t gain)
+{
+    int64_t value = (int64_t)sample * gain;
+    return clamped((int32_t)((value + FADE_ROUND) >> FADE_SHIFT));
+}
+
+static void transition_chunk(AudioEngine *engine, int32_t *chunk, uint32_t count)
+{
+    if (engine->transition_ms == 0 || engine->decode_track.stream.total_samples == 0 ||
+        engine->source_rate == 0) {
+        engine->transition_start = false;
+        return;
+    }
+    uint32_t total = engine->decode_track.stream.total_samples;
+    uint32_t rate = engine->source_rate;
+    if (total < rate * MIN_TRANSITION_SECONDS) {
+        engine->transition_start = false;
+        return;
+    }
+    uint32_t fade = (uint32_t)(((uint64_t)engine->transition_ms * rate) / MILLISECONDS_PER_SECOND);
+    uint32_t limit = total / 3;
+    if (fade > limit) {
+        fade = limit;
+    }
+    if (fade == 0) {
+        return;
+    }
+    uint32_t pos = engine->frame.first_sample + engine->pending_offset;
+    if (engine->transition_start) {
+        engine->transition_start = false;
+        if (pos < fade) {
+            engine->fade_in_active = true;
+            engine->fade_in_step = FADE_ONE / fade;
+            engine->fade_in_gain = (uint32_t)(((uint64_t)pos * FADE_ONE) / fade);
+        }
+    }
+    for (uint32_t index = 0; index < count; index++, pos++) {
+        uint32_t gain = FADE_ONE;
+        if (engine->fade_in_active) {
+            gain = engine->fade_in_gain;
+            engine->fade_in_gain += engine->fade_in_step;
+            if (engine->fade_in_gain >= FADE_ONE) {
+                engine->fade_in_active = false;
+            }
+        }
+        if (total > pos && total - pos <= fade) {
+            if (!engine->fade_out_active) {
+                engine->fade_out_active = true;
+                engine->fade_out_step = FADE_ONE / fade;
+                engine->fade_out_gain = (uint32_t)(((uint64_t)(total - pos) * FADE_ONE) / fade);
+            }
+            uint32_t out = engine->fade_out_gain;
+            if (out > engine->fade_out_step) {
+                engine->fade_out_gain = out - engine->fade_out_step;
+            } else {
+                engine->fade_out_gain = 0;
+                engine->fade_out_active = false;
+            }
+            if (out < gain) {
+                gain = out;
+            }
+        } else if (engine->fade_out_active) {
+            engine->fade_out_active = false;
+        }
+        if (gain != FADE_ONE) {
+            chunk[WORDS_PER_FRAME * index] = fade_sample(chunk[WORDS_PER_FRAME * index], gain);
+            chunk[WORDS_PER_FRAME * index + 1] =
+                fade_sample(chunk[WORDS_PER_FRAME * index + 1], gain);
+        }
+    }
+}
+
 static void copy_pending(AudioEngine *engine)
 {
     int32_t chunk[WORDS_PER_FRAME * CHUNK_FRAMES];
@@ -403,6 +526,10 @@ static void copy_pending(AudioEngine *engine)
                 equalizer_process(&engine->equalizer, chunk, count);
             }
         }
+        if (engine->crossfeed_level != 0) {
+            crossfeed_run(&engine->crossfeed, chunk, count);
+        }
+        transition_chunk(engine, chunk, count);
         ramp_chunk(engine, chunk, count);
         write_chunk(engine, chunk, count);
         engine->pending_offset += count;
@@ -429,6 +556,8 @@ static void finish_decoding(AudioEngine *engine)
         engine->failed = true;
         return;
     }
+    engine->transition_start = engine->transition_ms != 0;
+    engine->fade_out_active = false;
     if (engine->decode_rate != engine->output_rate) {
         engine->rate_pending = true;
         engine->rate_end = engine->produced;
@@ -436,6 +565,7 @@ static void finish_decoding(AudioEngine *engine)
     }
     if (engine->source_rate != previous_rate) {
         equalizer_set_rate(&engine->equalizer, engine->source_rate);
+        update_crossfeed_rate(engine);
     }
     push_segment(engine, engine->next_path, engine->next_token, engine->produced, 0);
 }

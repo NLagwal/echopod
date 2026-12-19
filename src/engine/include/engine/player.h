@@ -108,6 +108,7 @@ void player_set_repeat(Player *player, RepeatMode repeat);
 PlayerUpNextResult player_play_next(Player *player, uint16_t track);
 PlayerUpNextResult player_add_to_up_next(Player *player, uint16_t track);
 bool player_jump_to_up_next(Player *player, uint16_t index);
+bool player_remove_up_next(Player *player, uint16_t index);
 bool player_jump_to_queue(Player *player, PlayQueueCursor cursor);
 void player_update(Player *player, uint32_t now_ms);
 void player_refusal_text(HalAudioRefusal refusal, char *text, size_t capacity);

@@ -10,7 +10,9 @@ enum {
     GAINS_FIELD = 7,
     NAME_LENGTH_FIELD = 17,
     NAME_FIELD = 19,
-    CHECKSUM_FIELD = 83,
+    PARAM_FIELD = 83,
+    CHECKSUM_FIELD = 147,
+    VERSION_4_CHECKSUM_FIELD = 83,
     LEGACY_CHECKSUM_FIELD = 80
 };
 
@@ -34,6 +36,14 @@ static void rewrite_legacy_checksum(uint8_t *bytes)
     uint32_t checksum = hash_update(HASH_START, bytes, LEGACY_CHECKSUM_FIELD);
     for (int index = 0; index < 4; index++) {
         bytes[LEGACY_CHECKSUM_FIELD + index] = (uint8_t)(checksum >> (8 * index));
+    }
+}
+
+static void rewrite_version_4_checksum(uint8_t *bytes)
+{
+    uint32_t checksum = hash_update(HASH_START, bytes, VERSION_4_CHECKSUM_FIELD);
+    for (int index = 0; index < 4; index++) {
+        bytes[VERSION_4_CHECKSUM_FIELD + index] = (uint8_t)(checksum >> (8 * index));
     }
 }
 
@@ -138,6 +148,64 @@ static void a_version_one_file_still_loads(void)
     CHECK_EQUAL(-5, loaded.custom_gains[9]);
 }
 
+static void parametric_bands_and_preamp_survive_a_round_trip(void)
+{
+    EqualizerChoice choice = equalizer_file_defaults();
+    choice.preset = EQUALIZER_PRESET_PARAMETRIC;
+    choice.param_count = 3;
+    choice.param_preamp_set = true;
+    choice.param_preamp_tenths = -35;
+    choice.param_bands[0] = (EqualizerBand){
+        .frequency_hz = 80, .gain_tenths = 45, .q_hundredths = 70, .filter = EQUALIZER_PEAK};
+    choice.param_bands[1] = (EqualizerBand){.frequency_hz = 250,
+                                            .gain_tenths = -20,
+                                            .q_hundredths = 100,
+                                            .filter = EQUALIZER_LOW_SHELF};
+    choice.param_bands[2] = (EqualizerBand){.frequency_hz = 12000,
+                                            .gain_tenths = 30,
+                                            .q_hundredths = 140,
+                                            .filter = EQUALIZER_HIGH_SHELF};
+    uint8_t bytes[EQUALIZER_FILE_SIZE];
+    equalizer_file_encode(&choice, bytes);
+    EqualizerChoice loaded = equalizer_file_defaults();
+    CHECK(equalizer_file_decode(bytes, sizeof bytes, &loaded));
+    CHECK_EQUAL(EQUALIZER_PRESET_PARAMETRIC, loaded.preset);
+    CHECK_EQUAL(3, loaded.param_count);
+    CHECK(loaded.param_preamp_set);
+    CHECK_EQUAL(-35, loaded.param_preamp_tenths);
+    for (int band = 0; band < 3; band++) {
+        CHECK_EQUAL(choice.param_bands[band].frequency_hz, loaded.param_bands[band].frequency_hz);
+        CHECK_EQUAL(choice.param_bands[band].gain_tenths, loaded.param_bands[band].gain_tenths);
+        CHECK_EQUAL(choice.param_bands[band].q_hundredths, loaded.param_bands[band].q_hundredths);
+        CHECK_EQUAL(choice.param_bands[band].filter, loaded.param_bands[band].filter);
+    }
+    EqualizerCurve curve = equalizer_file_curve(&loaded);
+    CHECK_EQUAL(3, curve.band_count);
+    CHECK(curve.preamp_set);
+    CHECK_EQUAL(-35, curve.preamp_tenths);
+    CHECK_EQUAL(80, curve.bands[0].frequency_hz);
+}
+
+static void a_version_4_file_keeps_its_custom_and_file_presets(void)
+{
+    EqualizerChoice choice = custom_choice();
+    uint8_t bytes[EQUALIZER_FILE_SIZE];
+    equalizer_file_encode(&choice, bytes);
+    bytes[VERSION_FIELD] = 4;
+    rewrite_version_4_checksum(bytes);
+    EqualizerChoice loaded = equalizer_file_defaults();
+    CHECK(equalizer_file_decode(bytes, sizeof bytes, &loaded));
+    CHECK_EQUAL(EQUALIZER_PRESET_CUSTOM, loaded.preset);
+    CHECK_EQUAL(-12, loaded.custom_gains[0]);
+    choice.preset = EQUALIZER_PRESET_FILE;
+    equalizer_file_encode(&choice, bytes);
+    bytes[PRESET_FIELD] = 2;
+    bytes[VERSION_FIELD] = 4;
+    rewrite_version_4_checksum(bytes);
+    CHECK(equalizer_file_decode(bytes, sizeof bytes, &loaded));
+    CHECK_EQUAL(EQUALIZER_PRESET_FILE, loaded.preset);
+}
+
 int main(void)
 {
     static const TestCase cases[] = {
@@ -147,6 +215,8 @@ int main(void)
         TEST_CASE(out_of_range_values_are_rejected),
         TEST_CASE(the_custom_curve_uses_ten_bands_from_31_hz_to_16_khz),
         TEST_CASE(legacy_presets_load_as_custom_or_off),
+        TEST_CASE(parametric_bands_and_preamp_survive_a_round_trip),
+        TEST_CASE(a_version_4_file_keeps_its_custom_and_file_presets),
         TEST_CASE(a_version_one_file_still_loads),
     };
     return test_run_all(cases, TEST_CASE_COUNT(cases));

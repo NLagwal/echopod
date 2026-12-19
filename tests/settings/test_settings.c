@@ -433,23 +433,27 @@ static void check_same_values(const Settings *expected, const Settings *actual)
     CHECK_EQUAL(expected->safe_start_volume, actual->safe_start_volume);
     CHECK_EQUAL(expected->safe_start_volume_level, actual->safe_start_volume_level);
     CHECK_EQUAL(expected->rewind_on_resume, actual->rewind_on_resume);
+    CHECK_EQUAL(expected->crossfeed, actual->crossfeed);
+    CHECK_EQUAL(expected->fade_transitions, actual->fade_transitions);
 }
 
 static void the_new_options_default_to_their_first_choice(void)
 {
     Settings settings = settings_defaults();
     for (int option = OPTION_COVER_FLOW_COVERS; option < SETTINGS_OPTION_COUNT; option++) {
-        CHECK_EQUAL(0, settings.options[option]);
+        if (option != OPTION_TRANSITION_LENGTH) {
+            CHECK_EQUAL(0, settings.options[option]);
+        }
     }
     CHECK_EQUAL(COVER_FLOW_FIVE_COVERS, settings.options[OPTION_COVER_FLOW_COVERS]);
     CHECK_EQUAL(ANIMATION_NORMAL, settings.options[OPTION_ANIMATION_SPEED]);
-    CHECK_EQUAL(0, settings.options[OPTION_BLUETOOTH_LEVEL]);
+    CHECK_EQUAL(SETTINGS_DEFAULT_TRANSITION_LENGTH, settings.options[OPTION_TRANSITION_LENGTH]);
     CHECK_EQUAL(USB_PROMPT_ON, settings.options[OPTION_USB_PROMPT]);
     CHECK_EQUAL(LISTEN_HISTORY_ON, settings.options[OPTION_LISTEN_HISTORY]);
     CHECK_EQUAL(2, settings_option_count(OPTION_COVER_FLOW_COVERS));
     CHECK_EQUAL(3, settings_option_count(OPTION_ANIMATION_SPEED));
     CHECK_EQUAL(2, settings_option_count(OPTION_CLOCK));
-    CHECK_EQUAL(2, settings_option_count(OPTION_BLUETOOTH_LEVEL));
+    CHECK_EQUAL(7, settings_option_count(OPTION_TRANSITION_LENGTH));
     CHECK_EQUAL(2, settings_option_count(OPTION_USB_PROMPT));
     CHECK_EQUAL(2, settings_option_count(OPTION_LISTEN_HISTORY));
     CHECK_EQUAL(CLOCK_OFF, settings.options[OPTION_CLOCK]);
@@ -531,6 +535,8 @@ static void the_new_fields_survive_a_round_trip(void)
     settings.safe_start_volume = false;
     settings.safe_start_volume_level = 35;
     settings.rewind_on_resume = false;
+    settings.crossfeed = 2;
+    settings.fade_transitions = true;
     uint8_t bytes[SETTINGS_FILE_SIZE];
     settings_encode(&settings, bytes);
     Settings decoded;
@@ -538,11 +544,13 @@ static void the_new_fields_survive_a_round_trip(void)
     CHECK(!decoded.safe_start_volume);
     CHECK_EQUAL(35, decoded.safe_start_volume_level);
     CHECK(!decoded.rewind_on_resume);
+    CHECK_EQUAL(2, decoded.crossfeed);
+    CHECK(decoded.fade_transitions);
     bytes[47] = SETTINGS_VOLUME_MAX + 1;
     put_checksum(bytes, CURRENT_CHECKSUM_FIELD);
     CHECK(!settings_decode(bytes, sizeof bytes, &decoded));
     settings_encode(&settings, bytes);
-    bytes[46] = 4;
+    bytes[46] = 32;
     put_checksum(bytes, CURRENT_CHECKSUM_FIELD);
     CHECK(!settings_decode(bytes, sizeof bytes, &decoded));
 }

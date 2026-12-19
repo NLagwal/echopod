@@ -82,6 +82,8 @@ static void moving_through_the_list_plays_the_custom_curve(void)
     CHECK_EQUAL(EQUALIZER_CUSTOM_BANDS, fake_hal_equalizer().band_count);
     CHECK_EQUAL(31, fake_hal_equalizer().bands[0].frequency_hz);
     tap(picker, KEY_VOLUME_UP);
+    CHECK_EQUAL(EQUALIZER_PRESET_PARAMETRIC, store.choice.preset);
+    tap(picker, KEY_VOLUME_UP);
     CHECK_EQUAL(EQUALIZER_PRESET_OFF, store.choice.preset);
     tap(picker, KEY_VOLUME_UP);
     CHECK_EQUAL(EQUALIZER_PRESET_CUSTOM, store.choice.preset);
@@ -101,6 +103,45 @@ static void choosing_a_preset_closes_the_picker(void)
     Screen *picker = open_picker();
     CHECK_EQUAL(SCREEN_ACTION_POP, tap(picker, KEY_PLAY).type);
     CHECK_EQUAL(EQUALIZER_PRESET_OFF, store.choice.preset);
+}
+
+static Screen *open_parametric(void)
+{
+    Screen *picker = open_picker();
+    tap(picker, KEY_VOLUME_UP);
+    tap(picker, KEY_VOLUME_UP);
+    CHECK_EQUAL(EQUALIZER_PRESET_PARAMETRIC, store.choice.preset);
+    ScreenAction action = tap(picker, KEY_PLAY);
+    CHECK_EQUAL(SCREEN_ACTION_PUSH, action.type);
+    CHECK(action.target == &equalizer.editor.screen);
+    action.target->enter(action.target->context, START_MS);
+    return action.target;
+}
+
+static void the_parametric_editor_edits_filters_and_preamp(void)
+{
+    Screen *editor = open_parametric();
+    CHECK_EQUAL(EQUALIZER_PRESET_PARAMETRIC, store.choice.preset);
+    CHECK_EQUAL(1, store.choice.param_count);
+    CHECK_EQUAL(EQUALIZER_PEAK, store.choice.param_bands[0].filter);
+    tap(editor, KEY_PLAY);
+    tap(editor, KEY_VOLUME_UP);
+    CHECK_EQUAL(EQUALIZER_LOW_SHELF, store.choice.param_bands[0].filter);
+    CHECK_EQUAL(EQUALIZER_LOW_SHELF, fake_hal_equalizer().bands[0].filter);
+    tap(editor, KEY_PLAY);
+    tap(editor, KEY_VOLUME_UP);
+    CHECK_EQUAL(1250, store.choice.param_bands[0].frequency_hz);
+    tap(editor, KEY_BACK);
+    tap(editor, KEY_VOLUME_UP);
+    tap(editor, KEY_PLAY);
+    tap(editor, KEY_VOLUME_UP);
+    CHECK_EQUAL(10, store.choice.param_preamp_tenths);
+    tap(editor, KEY_BACK);
+    tap(editor, KEY_BACK);
+    tap(editor, KEY_VOLUME_UP);
+    tap(editor, KEY_PLAY);
+    CHECK_EQUAL(2, store.choice.param_count);
+    CHECK_EQUAL(2, fake_hal_equalizer().band_count);
 }
 
 static void the_editor_opens_picking_the_first_band(void)
@@ -399,9 +440,9 @@ static void an_invalid_file_is_not_applied_or_saved(void)
         tap(picker, KEY_VOLUME_UP);
     }
     CHECK_EQUAL(SCREEN_ACTION_NONE, tap(picker, KEY_PLAY).type);
-    CHECK_EQUAL(EQUALIZER_PRESET_CUSTOM, store.choice.preset);
+    CHECK_EQUAL(EQUALIZER_PRESET_PARAMETRIC, store.choice.preset);
     CHECK(toast.visible);
-    CHECK_EQUAL(EQUALIZER_CUSTOM_BANDS, fake_hal_equalizer().band_count);
+    CHECK_EQUAL(1, fake_hal_equalizer().band_count);
 }
 
 static void a_file_with_unsupported_filters_plays_the_rest_and_says_so(void)
@@ -483,6 +524,7 @@ int main(void)
         TEST_CASE(moving_through_the_list_plays_the_custom_curve),
         TEST_CASE(leaving_the_picker_saves_what_is_playing),
         TEST_CASE(choosing_a_preset_closes_the_picker),
+        TEST_CASE(the_parametric_editor_edits_filters_and_preamp),
         TEST_CASE(the_editor_opens_picking_the_first_band),
         TEST_CASE(volume_moves_between_bands_both_ways_and_stops_at_the_ends),
         TEST_CASE(play_grabs_a_band_and_volume_changes_its_level),

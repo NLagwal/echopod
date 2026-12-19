@@ -66,6 +66,15 @@ static ScreenAction press(Key key)
                               200);
 }
 
+static ScreenAction hold_row(int index)
+{
+    for (int step = 0; step < index; step++) {
+        press(KEY_VOLUME_UP);
+    }
+    return screen->handle_key(screen->context,
+                              (KeyEvent){.key = KEY_PLAY, .gesture = KEY_GESTURE_LONG_PRESS}, 300);
+}
+
 static ScreenAction choose_row(int index)
 {
     for (int step = 0; step < index; step++) {
@@ -221,6 +230,28 @@ static void choosing_a_list_song_skips_the_added_ones(void)
     CHECK_EQUAL(0, player.up_next.count);
 }
 
+static void holding_an_added_song_removes_it(void)
+{
+    play_album_from(0);
+    player_add_to_up_next(&player, HELP);
+    open_up_next();
+    CHECK_EQUAL(SCREEN_ACTION_NONE, hold_row(1).type);
+    CHECK_EQUAL(0, player.up_next.count);
+    CHECK_EQUAL(2, row_count());
+    CHECK(row_is(1, "Shoot to Thrill", "AC/DC"));
+}
+
+static void holding_another_row_keeps_the_queue(void)
+{
+    play_album_from(0);
+    player_add_to_up_next(&player, HELP);
+    open_up_next();
+    CHECK_EQUAL(SCREEN_ACTION_NONE, hold_row(0).type);
+    CHECK_EQUAL(SCREEN_ACTION_NONE, hold_row(2).type);
+    CHECK_EQUAL(1, player.up_next.count);
+    CHECK_EQUAL(3, row_count());
+}
+
 static void choosing_the_playing_song_just_returns(void)
 {
     play_album_from(0);
@@ -253,6 +284,8 @@ int main(void)
         TEST_CASE(repeat_all_shows_the_list_wrapping_round),
         TEST_CASE(choosing_an_added_song_plays_it_and_returns),
         TEST_CASE(choosing_a_list_song_skips_the_added_ones),
+        TEST_CASE(holding_an_added_song_removes_it),
+        TEST_CASE(holding_another_row_keeps_the_queue),
         TEST_CASE(choosing_the_playing_song_just_returns),
         TEST_CASE(back_returns_to_now_playing),
     };

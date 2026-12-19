@@ -556,6 +556,24 @@ static void jumping_to_an_added_song_skips_the_ones_before_it(void)
     CHECK(path_is(fake_hal_audio_queued_path(), SHOOT_TO_THRILL_PATH));
 }
 
+static void removing_an_added_song_updates_the_queue_and_file(void)
+{
+    Player *started = playing(0);
+    player_add_to_up_next(started, HELP);
+    player_add_to_up_next(started, ARMY_OF_ME);
+    CHECK(player_remove_up_next(started, 0));
+    CHECK_EQUAL(1, started->up_next.count);
+    CHECK_EQUAL(ARMY_OF_ME, started->up_next.tracks[0]);
+    CHECK(path_is(fake_hal_audio_queued_path(), ARMY_OF_ME_PATH));
+    CHECK(!player_remove_up_next(started, 1));
+    CHECK(player_save(started));
+    Player resumed;
+    player_init(&resumed, &fixture.library);
+    CHECK(player_restore(&resumed));
+    CHECK_EQUAL(1, resumed.up_next.count);
+    CHECK_EQUAL(ARMY_OF_ME, resumed.up_next.tracks[0]);
+}
+
 static void jumping_into_the_list_clears_up_next(void)
 {
     Player *started = playing(0);
@@ -724,6 +742,7 @@ int main(void)
         TEST_CASE(a_new_list_keeps_up_next),
         TEST_CASE(repeat_one_repeats_an_added_song),
         TEST_CASE(jumping_to_an_added_song_skips_the_ones_before_it),
+        TEST_CASE(removing_an_added_song_updates_the_queue_and_file),
         TEST_CASE(jumping_into_the_list_clears_up_next),
         TEST_CASE(up_next_survives_a_restart),
         TEST_CASE(a_session_resumes_inside_an_added_song),

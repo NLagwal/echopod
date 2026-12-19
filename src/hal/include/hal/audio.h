@@ -139,6 +139,8 @@ void hal_audio_set_output(HalAudioOutput output);
 void hal_audio_set_replay_gain_mode(HalReplayGain mode);
 void hal_audio_set_replay_gain(int8_t track_half_db, int8_t album_half_db, bool album_known);
 void hal_audio_set_equalizer(const EqualizerCurve *curve);
+void hal_audio_set_crossfeed(uint8_t level);
+void hal_audio_set_transition(bool enabled, uint8_t tenths);
 void hal_audio_allow_slow_clock(bool allowed);
 HalAudioStatus hal_audio_status(void);
 HalAudioStats hal_audio_stats(void);

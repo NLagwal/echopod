@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 #include "codec/flac.h"
+#include "dsp/crossfeed.h"
 #include "dsp/equalizer.h"
 
 enum {
@@ -138,6 +139,17 @@ typedef struct AudioEngine {
     char next_path[AUDIO_ENGINE_PATH_CAPACITY];
     uint32_t gain;
     Equalizer equalizer;
+    Crossfeed crossfeed;
+    uint32_t crossfeed_rate;
+    uint8_t crossfeed_level;
+    uint32_t transition_ms;
+    bool transition_start;
+    bool fade_in_active;
+    bool fade_out_active;
+    uint32_t fade_in_gain;
+    uint32_t fade_in_step;
+    uint32_t fade_out_gain;
+    uint32_t fade_out_step;
     AudioEngineStats stats;
     AudioRefusal refusal;
 } AudioEngine;
@@ -145,6 +157,8 @@ typedef struct AudioEngine {
 void audio_engine_init(AudioEngine *engine, AudioEngineConfig config);
 void audio_engine_set_volume(AudioEngine *engine, uint8_t level);
 void audio_engine_set_equalizer(AudioEngine *engine, const EqualizerCurve *curve);
+void audio_engine_set_crossfeed(AudioEngine *engine, uint8_t level);
+void audio_engine_set_transition(AudioEngine *engine, uint32_t milliseconds);
 bool audio_engine_play(AudioEngine *engine, const char *path, uint32_t start_ms, uint32_t token);
 const char *audio_engine_current_path(const AudioEngine *engine);
 bool audio_engine_queue_next(AudioEngine *engine, const char *path, uint32_t token);

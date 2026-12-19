@@ -76,7 +76,7 @@ typedef enum SettingOption {
     OPTION_COVER_FLOW_COVERS,
     OPTION_ANIMATION_SPEED,
     OPTION_CLOCK,
-    OPTION_BLUETOOTH_LEVEL,
+    OPTION_TRANSITION_LENGTH,
     OPTION_USB_PROMPT,
     OPTION_LISTEN_HISTORY,
     OPTION_TIME_ZONE,
@@ -248,7 +248,10 @@ enum {
     SETTINGS_V8_FILE_SIZE = 32,
     SETTINGS_V11_FILE_SIZE = 50,
     SETTINGS_BUTTONS_FIELD = 48,
-    SETTINGS_FILE_SIZE = 60
+    SETTINGS_FILE_SIZE = 60,
+    TRANSITION_LENGTH_OPTION_COUNT = 7,
+    SETTINGS_DEFAULT_TRANSITION_LENGTH = 2,
+    CROSSFEED_LEVEL_COUNT = 4
 };
 
 typedef struct Settings {
@@ -270,11 +273,14 @@ typedef struct Settings {
     bool safe_start_volume;
     uint8_t safe_start_volume_level;
     bool rewind_on_resume;
+    uint8_t crossfeed;
+    bool fade_transitions;
     uint8_t button_actions[PLAYBACK_BUTTON_COUNT];
     uint8_t options[SETTINGS_OPTION_COUNT];
 } Settings;
 
 extern const uint8_t LANGUAGE_PACK_SLOTS[LANGUAGE_COUNT];
+extern const uint8_t SETTINGS_TRANSITION_TENTHS[TRANSITION_LENGTH_OPTION_COUNT];
 
 Settings settings_defaults(void);
 uint32_t settings_timeout_option_seconds(int option);
@@ -285,6 +291,7 @@ uint32_t settings_auto_off_ms(const Settings *settings);
 uint16_t settings_option_count(SettingOption option);
 uint32_t settings_animation_ms(const uint8_t *options, uint32_t normal_ms);
 uint8_t settings_safe_start_volume(const Settings *settings, uint8_t volume);
+uint8_t settings_transition_tenths(const Settings *settings);
 bool settings_menu_row_hidden(const uint8_t *options, int row);
 void settings_menu_row_toggle(uint8_t *options, int row);
 void settings_encode(const Settings *settings, uint8_t *bytes);

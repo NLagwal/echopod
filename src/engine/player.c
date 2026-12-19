@@ -606,6 +606,22 @@ bool player_jump_to_up_next(Player *player, uint16_t index)
     return started;
 }
 
+bool player_remove_up_next(Player *player, uint16_t index)
+{
+    if (index >= player->up_next.count) {
+        return false;
+    }
+    for (uint16_t at = index; at + 1 < player->up_next.count; at++) {
+        player->up_next.tracks[at] = player->up_next.tracks[at + 1];
+    }
+    player->up_next.count--;
+    if (player->loaded) {
+        queue_upcoming(player);
+    }
+    save_up_next(player);
+    return true;
+}
+
 bool player_jump_to_queue(Player *player, PlayQueueCursor cursor)
 {
     up_next_clear(&player->up_next);

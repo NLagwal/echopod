@@ -60,6 +60,8 @@ static const uint16_t TIMEOUT_SECONDS[SCREEN_TIMEOUT_OPTION_COUNT] = {10, 20, 30
 static const uint8_t SLEEP_MINUTES[SLEEP_TIMER_OPTION_COUNT] = {0, 15, 30, 45, 60, 90, 120};
 static const uint8_t AUTO_OFF_MINUTES[AUTO_OFF_OPTION_COUNT] = {0, 1, 5, 10};
 static const uint8_t ANIMATION_PERCENT[ANIMATION_SPEED_COUNT] = {100, 150, 60};
+const uint8_t SETTINGS_TRANSITION_TENTHS[TRANSITION_LENGTH_OPTION_COUNT] = {5,  10, 15, 20,
+                                                                            30, 40, 60};
 static const uint8_t OPTION_COUNTS[SETTINGS_OPTION_COUNT] = {
     [OPTION_BATTERY] = 2,
     [OPTION_VOLUME_KEYS] = VOLUME_KEYS_COUNT,
@@ -72,7 +74,7 @@ static const uint8_t OPTION_COUNTS[SETTINGS_OPTION_COUNT] = {
     [OPTION_COVER_FLOW_COVERS] = 2,
     [OPTION_ANIMATION_SPEED] = ANIMATION_SPEED_COUNT,
     [OPTION_CLOCK] = 2,
-    [OPTION_BLUETOOTH_LEVEL] = 2,
+    [OPTION_TRANSITION_LENGTH] = TRANSITION_LENGTH_OPTION_COUNT,
     [OPTION_USB_PROMPT] = 2,
     [OPTION_LISTEN_HISTORY] = 2,
     [OPTION_TIME_ZONE] = TIME_ZONE_OPTION_COUNT,
@@ -93,12 +95,12 @@ _Static_assert(OPTIONS_FIELD + SETTINGS_OPTION_COUNT <= CHECKSUM_FIELD,
 _Static_assert(V8_CHECKSUM_FIELD + 4 == SETTINGS_V8_FILE_SIZE, "version 8 files are 32 bytes");
 
 const uint8_t LANGUAGE_PACK_SLOTS[LANGUAGE_COUNT] = {
-    [LANGUAGE_ENGLISH] = 0,   [LANGUAGE_CHINESE] = 0xFF,      [LANGUAGE_JAPANESE] = 0xFF,
-    [LANGUAGE_KOREAN] = 0xFF,  [LANGUAGE_GERMAN] = 1,     [LANGUAGE_FRENCH] = 7,
-    [LANGUAGE_SPANISH] = 6,    [LANGUAGE_ITALIAN] = 0xFF,  [LANGUAGE_PORTUGUESE] = 0xFF,
-    [LANGUAGE_DUTCH] = 2,      [LANGUAGE_SWEDISH] = 3,     [LANGUAGE_DANISH] = 4,
-    [LANGUAGE_NORWEGIAN] = 5,  [LANGUAGE_FINNISH] = 0xFF, [LANGUAGE_RUSSIAN] = 8,
-    [LANGUAGE_UKRAINIAN] = 0xFF, [LANGUAGE_POLISH] = 0xFF, [LANGUAGE_INDONESIAN] = 0xFF,
+    [LANGUAGE_ENGLISH] = 0,       [LANGUAGE_CHINESE] = 0xFF, [LANGUAGE_JAPANESE] = 0xFF,
+    [LANGUAGE_KOREAN] = 0xFF,     [LANGUAGE_GERMAN] = 1,     [LANGUAGE_FRENCH] = 7,
+    [LANGUAGE_SPANISH] = 6,       [LANGUAGE_ITALIAN] = 0xFF, [LANGUAGE_PORTUGUESE] = 0xFF,
+    [LANGUAGE_DUTCH] = 2,         [LANGUAGE_SWEDISH] = 3,    [LANGUAGE_DANISH] = 4,
+    [LANGUAGE_NORWEGIAN] = 5,     [LANGUAGE_FINNISH] = 0xFF, [LANGUAGE_RUSSIAN] = 8,
+    [LANGUAGE_UKRAINIAN] = 0xFF,  [LANGUAGE_POLISH] = 0xFF,  [LANGUAGE_INDONESIAN] = 0xFF,
     [LANGUAGE_VIETNAMESE] = 0xFF,
 };
 
@@ -123,6 +125,9 @@ Settings settings_defaults(void)
         .safe_start_volume = true,
         .safe_start_volume_level = SETTINGS_DEFAULT_SAFE_START_VOLUME,
         .rewind_on_resume = true,
+        .crossfeed = 0,
+        .fade_transitions = false,
+        .options = {[OPTION_TRANSITION_LENGTH] = SETTINGS_DEFAULT_TRANSITION_LENGTH},
     };
 }
 
@@ -157,6 +162,14 @@ uint32_t settings_animation_ms(const uint8_t *options, uint32_t normal_ms)
     uint32_t percent = speed < ANIMATION_SPEED_COUNT ? ANIMATION_PERCENT[speed] : 100;
     return normal_ms * percent / 100;
 }
+uint8_t settings_transition_tenths(const Settings *settings)
+{
+    uint8_t option = settings->options[OPTION_TRANSITION_LENGTH];
+    return SETTINGS_TRANSITION_TENTHS[option < TRANSITION_LENGTH_OPTION_COUNT
+                                          ? option
+                                          : SETTINGS_DEFAULT_TRANSITION_LENGTH];
+}
+
 uint8_t settings_safe_start_volume(const Settings *settings, uint8_t volume)
 {
     bool capped = settings->safe_start_volume && volume > settings->safe_start_volume_level;
@@ -206,8 +219,8 @@ static int checksum_field_of(uint8_t version)
 
 static int option_count_of(uint8_t version)
 {
-    return version < OPTIONS_VERSION ? 0
-           : version < WIDE_VERSION  ? V8_OPTION_COUNT
+    return version < OPTIONS_VERSION    ? 0
+           : version < WIDE_VERSION     ? V8_OPTION_COUNT
            : version < EXPANDED_VERSION ? SETTINGS_OPTION_COUNT - 2
                                         : SETTINGS_OPTION_COUNT;
 }
@@ -254,7 +267,9 @@ void settings_encode(const Settings *settings, uint8_t *bytes)
     bytes[DAC_FIELD] = (uint8_t)(settings->filter << FILTER_SHIFT | settings->balance);
     __builtin_memcpy(bytes + OPTIONS_FIELD, settings->options, SETTINGS_OPTION_COUNT);
     bytes[SAFE_VOLUME_FIELD] =
-        (uint8_t)((settings->safe_start_volume ? 1 : 0) | (settings->rewind_on_resume ? 2 : 0));
+        (uint8_t)((settings->safe_start_volume ? 1 : 0) | (settings->rewind_on_resume ? 2 : 0) |
+                  (uint8_t)((settings->crossfeed & 3u) << 2) |
+                  (settings->fade_transitions ? 16 : 0));
     bytes[SAFE_LEVEL_FIELD] = settings->safe_start_volume_level;
     for (int index = 0; index < PLAYBACK_BUTTON_COUNT; index++) {
         bytes[BUTTON_ACTIONS_FIELD + index] =
@@ -311,7 +326,7 @@ static bool values_valid(const uint8_t *bytes)
             ((bytes[DAC_FIELD] >> FILTER_SHIFT) < DAC_FILTER_COUNT &&
              (bytes[DAC_FIELD] & BALANCE_MASK) < SETTINGS_BALANCE_STEPS)) &&
            (bytes[VERSION_FIELD] < EXTENDED_VERSION ||
-            (bytes[SAFE_VOLUME_FIELD] <= 3 && bytes[SAFE_LEVEL_FIELD] <= SETTINGS_VOLUME_MAX &&
+            (bytes[SAFE_VOLUME_FIELD] <= 31 && bytes[SAFE_LEVEL_FIELD] <= SETTINGS_VOLUME_MAX &&
              button_actions_valid(bytes))) &&
            options_valid(bytes);
 }
@@ -352,6 +367,11 @@ bool settings_decode(const uint8_t *bytes, uint32_t length, Settings *settings)
                                        : bytes[SAFE_LEVEL_FIELD],
         .rewind_on_resume =
             bytes[VERSION_FIELD] < EXTENDED_VERSION ? true : (bytes[SAFE_VOLUME_FIELD] & 2) != 0,
+        .crossfeed = bytes[VERSION_FIELD] < EXTENDED_VERSION
+                         ? 0
+                         : (uint8_t)((bytes[SAFE_VOLUME_FIELD] >> 2) & 3u),
+        .fade_transitions =
+            bytes[VERSION_FIELD] < EXTENDED_VERSION ? false : (bytes[SAFE_VOLUME_FIELD] & 16) != 0,
     };
     if (bytes[VERSION_FIELD] >= EXTENDED_VERSION) {
         __builtin_memcpy(settings->button_actions, bytes + BUTTON_ACTIONS_FIELD,

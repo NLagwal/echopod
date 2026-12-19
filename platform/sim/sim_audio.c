@@ -3,6 +3,7 @@
 #include <SDL.h>
 #include <math.h>
 
+#include "dsp/crossfeed.h"
 #include "hal/audio.h"
 #include "sim_decoder.h"
 #include "sim_storage.h"
@@ -40,6 +41,9 @@ typedef struct SimAudio {
     HalAudioGain analog_gain;
     HalAudioOutput output;
     Equalizer equalizer;
+    Crossfeed crossfeed;
+    uint32_t crossfeed_rate;
+    uint8_t crossfeed_level;
 } SimAudio;
 
 static SimAudio audio;
@@ -130,13 +134,25 @@ static int32_t to_fixed(float sample)
 static void equalize_chunk(uint64_t frames, uint32_t rate)
 {
     equalizer_set_rate(&audio.equalizer, rate);
-    if (!equalizer_active(&audio.equalizer)) {
+    bool equalizer_on = equalizer_active(&audio.equalizer);
+    bool crossfeed_on = audio.crossfeed_level != 0;
+    if (crossfeed_on &&
+        (audio.crossfeed_rate != rate || audio.crossfeed.level != audio.crossfeed_level)) {
+        crossfeed_design(&audio.crossfeed, audio.crossfeed_level, rate);
+        audio.crossfeed_rate = rate;
+    }
+    if (!equalizer_on && !crossfeed_on) {
         return;
     }
     for (uint64_t sample = 0; sample < frames * STEREO; sample++) {
         fixed_chunk[sample] = to_fixed(chunk[sample]);
     }
-    equalizer_process(&audio.equalizer, fixed_chunk, (uint32_t)frames);
+    if (equalizer_on) {
+        equalizer_process(&audio.equalizer, fixed_chunk, (uint32_t)frames);
+    }
+    if (crossfeed_on) {
+        crossfeed_run(&audio.crossfeed, fixed_chunk, (uint32_t)frames);
+    }
     for (uint64_t sample = 0; sample < frames * STEREO; sample++) {
         chunk[sample] = (float)fixed_chunk[sample] / SAMPLE_SCALE;
     }
@@ -336,6 +352,20 @@ void hal_audio_set_equalizer(const EqualizerCurve *curve)
     lock();
     equalizer_set_curve(&audio.equalizer, curve);
     unlock();
+}
+
+void hal_audio_set_crossfeed(uint8_t level)
+{
+    lock();
+    audio.crossfeed_level = level <= 3 ? level : 0;
+    audio.crossfeed_rate = 0;
+    unlock();
+}
+
+void hal_audio_set_transition(bool enabled, uint8_t tenths)
+{
+    (void)enabled;
+    (void)tenths;
 }
 
 void hal_audio_set_output(HalAudioOutput output)

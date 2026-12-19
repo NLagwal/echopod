@@ -51,13 +51,12 @@ static const HintLines EDIT_LINES = {STR_SETTINGS_EQ_EDIT_LINE_1, STR_SETTINGS_E
 static const HintLines BYPASS_LINES = {STR_SETTINGS_EQ_BYPASS_LINE_1,
                                        STR_SETTINGS_EQ_BYPASS_LINE_2};
 
-static const StringId PRESET_NAMES[EQUALIZER_PRESET_FILE] = {STR_OFF,
-                                                             STR_SETTINGS_EQ_CUSTOM};
-static const char *const BAND_LABELS[EQUALIZER_CUSTOM_BANDS] = {
-    "31", "63", "125", "250", "500", "1k", "2k", "4k", "8k", "16k"};
+static const StringId PRESET_NAMES[EQUALIZER_PRESET_FILE] = {STR_OFF, STR_SETTINGS_EQ_CUSTOM,
+                                                             STR_SETTINGS_EQ_PARAMETRIC};
+static const char *const BAND_LABELS[EQUALIZER_CUSTOM_BANDS] = {"31", "63", "125", "250", "500",
+                                                                "1k", "2k", "4k",  "8k",  "16k"};
 static const char *const BAND_NAMES[EQUALIZER_CUSTOM_BANDS] = {
-    "31 Hz", "63 Hz", "125 Hz", "250 Hz", "500 Hz",
-    "1 kHz", "2 kHz", "4 kHz", "8 kHz", "16 kHz"};
+    "31 Hz", "63 Hz", "125 Hz", "250 Hz", "500 Hz", "1 kHz", "2 kHz", "4 kHz", "8 kHz", "16 kHz"};
 static const char CHECK_MARK[] = "\xE2\x9C\x93";
 
 const char *equalizer_screen_preset_name(EqualizerPreset preset)
@@ -141,13 +140,14 @@ static const char *preset_mark(const void *context, int index)
 static bool preset_opens(const void *context, int index)
 {
     (void)context;
-    return index == EQUALIZER_PRESET_CUSTOM;
+    return index == EQUALIZER_PRESET_CUSTOM || index == EQUALIZER_PRESET_PARAMETRIC;
 }
 
 static ScreenAction choose_preset(void *context, int index)
 {
     EqualizerScreen *equalizer = context;
-    if (index == EQUALIZER_PRESET_CUSTOM) {
+    if (index == EQUALIZER_PRESET_CUSTOM || index == EQUALIZER_PRESET_PARAMETRIC) {
+        use_preset(&equalizer->config, (EqualizerPreset)index);
         return screen_action_push(&equalizer->editor.screen);
     }
     if (index >= EQUALIZER_PRESET_FILE) {
@@ -315,8 +315,106 @@ static int largest_boost(const int8_t *gains)
     return boost;
 }
 
+enum {
+    PARAM_FIELD_TYPE,
+    PARAM_FIELD_FREQUENCY,
+    PARAM_FIELD_Q,
+    PARAM_FIELD_GAIN,
+    PARAM_FIELD_COUNT = PARAM_FIELD_GAIN + 1,
+    PARAM_FREQUENCY_COUNT = 31,
+    PARAM_Q_COUNT = 14
+};
+
+static const uint16_t PARAM_FREQUENCIES[PARAM_FREQUENCY_COUNT] = {
+    20,  25,   31,   40,   50,   63,   80,   100,  125,  160,  200,  250,   315,   400,   500,  630,
+    800, 1000, 1250, 1600, 2000, 2500, 3150, 4000, 5000, 6300, 8000, 10000, 12500, 16000, 20000};
+static const uint16_t PARAM_QS[PARAM_Q_COUNT] = {10,  14,  20,  30,  40,  50,  70,
+                                                 100, 140, 200, 300, 500, 700, 1000};
+static const StringId PARAM_FILTERS[3] = {STR_SETTINGS_EQ_PEAK, STR_SETTINGS_EQ_LOW_SHELF,
+                                          STR_SETTINGS_EQ_HIGH_SHELF};
+static const StringId PARAM_FIELDS[PARAM_FIELD_COUNT] = {
+    STR_SETTINGS_EQ_TYPE, STR_SETTINGS_EQ_FREQUENCY, STR_SETTINGS_EQ_Q, STR_SETTINGS_EQ_GAIN};
+
+static void append_tenths(StringBuilder *text, int tenths)
+{
+    if (tenths != 0) {
+        string_builder_append_char(text, tenths > 0 ? '+' : '-');
+    }
+    int value = tenths < 0 ? -tenths : tenths;
+    string_builder_append_unsigned(text, (uint32_t)(value / 10));
+    if (value % 10 != 0) {
+        string_builder_append_char(text, '.');
+        string_builder_append_char(text, (char)('0' + value % 10));
+    }
+    string_builder_append(text, " dB");
+}
+
+static void append_frequency(StringBuilder *text, uint16_t frequency)
+{
+    string_builder_append_unsigned(text, frequency);
+    string_builder_append(text, " Hz");
+}
+
+static void append_q(StringBuilder *text, uint16_t q)
+{
+    string_builder_append_unsigned(text, (uint32_t)(q / 100));
+    string_builder_append_char(text, '.');
+    string_builder_append_unsigned(text, (uint32_t)((q % 100) / 10));
+}
+
+static void describe_parametric(EqualizerEditor *editor)
+{
+    EqualizerChoice *choice = choice_of(&editor->config);
+    StringBuilder band = string_builder_make(editor->band_text, sizeof editor->band_text);
+    StringBuilder detail = string_builder_make(editor->preamp_text, sizeof editor->preamp_text);
+    int count = choice->param_count;
+    if (editor->band < count) {
+        const EqualizerBand *filter = &choice->param_bands[editor->band];
+        string_builder_append(&band, "F");
+        string_builder_append_unsigned(&band, (uint32_t)(editor->band + 1));
+        if (editor->editing) {
+            string_builder_append(&band, "  ");
+            string_builder_append(&band, i18n_text(PARAM_FIELDS[editor->field]));
+            switch (editor->field) {
+            case PARAM_FIELD_TYPE:
+                string_builder_append(&detail, i18n_text(PARAM_FILTERS[filter->filter]));
+                break;
+            case PARAM_FIELD_FREQUENCY:
+                append_frequency(&detail, filter->frequency_hz);
+                break;
+            case PARAM_FIELD_Q:
+                string_builder_append(&detail, "Q ");
+                append_q(&detail, filter->q_hundredths);
+                break;
+            default:
+                append_tenths(&detail, filter->gain_tenths);
+                break;
+            }
+        } else {
+            string_builder_append(&band, "  ");
+            string_builder_append(&band, i18n_text(PARAM_FILTERS[filter->filter]));
+            append_frequency(&detail, filter->frequency_hz);
+            string_builder_append(&detail, "  Q");
+            append_q(&detail, filter->q_hundredths);
+            string_builder_append(&detail, "  ");
+            append_tenths(&detail, filter->gain_tenths);
+        }
+    } else if (editor->band == count) {
+        string_builder_append(&band, i18n_text(STR_SETTINGS_EQ_PREAMP_NAME));
+        append_tenths(&detail, choice->param_preamp_tenths);
+    } else {
+        const char *label = i18n_text(editor->band == count + 1 ? STR_SETTINGS_EQ_ADD_FILTER
+                                                                : STR_SETTINGS_EQ_REMOVE_FILTER);
+        string_builder_append(&band, label);
+    }
+}
+
 static void describe(EqualizerEditor *editor)
 {
+    if (editor->parametric) {
+        describe_parametric(editor);
+        return;
+    }
     const int8_t *gains = gains_of(editor);
     StringBuilder band = string_builder_make(editor->band_text, sizeof editor->band_text);
     string_builder_append(&band, BAND_NAMES[editor->band]);
@@ -365,10 +463,164 @@ static void step(EqualizerEditor *editor, int delta)
     }
 }
 
+static int nearest_index(const uint16_t *values, int count, uint16_t value)
+{
+    int best = 0;
+    uint32_t best_distance = UINT32_MAX;
+    for (int index = 0; index < count; index++) {
+        uint32_t distance = values[index] > value ? (uint32_t)(values[index] - value)
+                                                  : (uint32_t)(value - values[index]);
+        if (distance < best_distance) {
+            best = index;
+            best_distance = distance;
+        }
+    }
+    return best;
+}
+
+static void parameter_default(EqualizerBand *filter)
+{
+    *filter = (EqualizerBand){
+        .frequency_hz = 1000, .gain_tenths = 0, .q_hundredths = 100, .filter = EQUALIZER_PEAK};
+}
+
+static void parameter_adjust(EqualizerEditor *editor, int delta)
+{
+    EqualizerChoice *choice = choice_of(&editor->config);
+    if (editor->band == choice->param_count) {
+        int next = choice->param_preamp_tenths + delta * 10;
+        next = next < EQUALIZER_PREAMP_MIN_TENTHS   ? EQUALIZER_PREAMP_MIN_TENTHS
+               : next > EQUALIZER_PREAMP_MAX_TENTHS ? EQUALIZER_PREAMP_MAX_TENTHS
+                                                    : next;
+        choice->param_preamp_tenths = (int16_t)next;
+        choice->param_preamp_set = true;
+        equalizer_store_apply(editor->config.store);
+    } else if (editor->band < choice->param_count) {
+        EqualizerBand *filter = &choice->param_bands[editor->band];
+        switch (editor->field) {
+        case PARAM_FIELD_TYPE:
+            filter->filter = (uint8_t)(((int)filter->filter + delta + 3) % 3);
+            break;
+        case PARAM_FIELD_FREQUENCY: {
+            int index =
+                nearest_index(PARAM_FREQUENCIES, PARAM_FREQUENCY_COUNT, filter->frequency_hz) +
+                delta;
+            index = index < 0                        ? 0
+                    : index >= PARAM_FREQUENCY_COUNT ? PARAM_FREQUENCY_COUNT - 1
+                                                     : index;
+            filter->frequency_hz = PARAM_FREQUENCIES[index];
+            break;
+        }
+        case PARAM_FIELD_Q: {
+            int index = nearest_index(PARAM_QS, PARAM_Q_COUNT, filter->q_hundredths) + delta;
+            index = index < 0 ? 0 : index >= PARAM_Q_COUNT ? PARAM_Q_COUNT - 1 : index;
+            filter->q_hundredths = PARAM_QS[index];
+            break;
+        }
+        default: {
+            int next = filter->gain_tenths + delta * 10;
+            next = next < EQUALIZER_GAIN_MIN_TENTHS   ? EQUALIZER_GAIN_MIN_TENTHS
+                   : next > EQUALIZER_GAIN_MAX_TENTHS ? EQUALIZER_GAIN_MAX_TENTHS
+                                                      : next;
+            filter->gain_tenths = (int16_t)next;
+            break;
+        }
+        }
+        equalizer_store_apply(editor->config.store);
+    }
+    describe_parametric(editor);
+}
+
+static void parameter_move(EqualizerEditor *editor, int delta)
+{
+    EqualizerChoice *choice = choice_of(&editor->config);
+    int maximum = choice->param_count + 2;
+    int next = editor->band + delta;
+    editor->band = next < 0 ? 0 : next > maximum ? maximum : next;
+    describe_parametric(editor);
+}
+
+static void parameter_select(EqualizerEditor *editor)
+{
+    EqualizerChoice *choice = choice_of(&editor->config);
+    int count = choice->param_count;
+    if (editor->editing) {
+        if (editor->band < count) {
+            editor->field = (uint8_t)((editor->field + 1) % PARAM_FIELD_COUNT);
+        } else {
+            editor->editing = false;
+        }
+    } else if (editor->band < count || editor->band == count) {
+        editor->editing = true;
+        editor->field = 0;
+    } else if (editor->band == count + 1) {
+        if (count < EQUALIZER_PARAMETRIC_BANDS) {
+            parameter_default(&choice->param_bands[count]);
+            choice->param_count++;
+            editor->band = count;
+            equalizer_store_apply(editor->config.store);
+        }
+    } else if (count > 1) {
+        choice->param_count--;
+        editor->band = choice->param_count - 1;
+        equalizer_store_apply(editor->config.store);
+    }
+    describe_parametric(editor);
+}
+
+static void parameter_reset(EqualizerEditor *editor)
+{
+    EqualizerChoice *choice = choice_of(&editor->config);
+    if (editor->band < choice->param_count) {
+        parameter_default(&choice->param_bands[editor->band]);
+        equalizer_store_apply(editor->config.store);
+    } else if (editor->band == choice->param_count) {
+        choice->param_preamp_tenths = 0;
+        choice->param_preamp_set = true;
+        equalizer_store_apply(editor->config.store);
+    }
+    describe_parametric(editor);
+}
+
+static ScreenAction handle_parametric_key(EqualizerEditor *editor, KeyEvent event)
+{
+    NavigationIntent intent = navigation_from_key(event).intent;
+    switch (intent) {
+    case NAVIGATION_NEXT:
+    case NAVIGATION_PREVIOUS:
+        if (editor->editing) {
+            parameter_adjust(editor, intent == NAVIGATION_NEXT ? 1 : -1);
+        } else {
+            parameter_move(editor, intent == NAVIGATION_NEXT ? 1 : -1);
+        }
+        return screen_action_none();
+    case NAVIGATION_SELECT:
+        parameter_select(editor);
+        return screen_action_none();
+    case NAVIGATION_OPTIONS:
+        parameter_reset(editor);
+        return screen_action_none();
+    case NAVIGATION_BACK:
+        if (editor->editing) {
+            editor->editing = false;
+            describe_parametric(editor);
+            return screen_action_none();
+        }
+        return leave(&editor->config, screen_action_pop());
+    case NAVIGATION_HOME:
+    case NAVIGATION_NONE:
+        return leave(&editor->config, navigation_exit_action(event));
+    }
+    return screen_action_none();
+}
+
 static ScreenAction handle_editor_key(void *context, KeyEvent event, uint32_t now_ms)
 {
     (void)now_ms;
     EqualizerEditor *editor = context;
+    if (editor->parametric) {
+        return handle_parametric_key(editor, event);
+    }
     NavigationIntent intent = navigation_from_key(event).intent;
     switch (intent) {
     case NAVIGATION_NEXT:
@@ -398,7 +650,12 @@ static void enter_editor(void *context, uint32_t now_ms)
 {
     (void)now_ms;
     EqualizerEditor *editor = context;
-    use_preset(&editor->config, EQUALIZER_PRESET_CUSTOM);
+    editor->parametric = choice_of(&editor->config)->preset == EQUALIZER_PRESET_PARAMETRIC;
+    if (editor->parametric) {
+        editor->parametric = true;
+        editor->band = 0;
+        editor->field = 0;
+    }
     editor->editing = false;
     editor->bypassed = above_equalizer_rate();
     describe(editor);
@@ -462,8 +719,7 @@ static void draw_slider(const EqualizerEditor *editor, Canvas *canvas, int band)
                                 : colors->text_secondary);
     TextStyle label = {.font = editor->config.theme->fonts.small,
                        .color = selected ? colors->text : colors->text_tertiary};
-    draw_centered(canvas, label, (Rect){left, LABEL_TOP, width, LINE_HEIGHT},
-                  BAND_LABELS[band]);
+    draw_centered(canvas, label, (Rect){left, LABEL_TOP, width, LINE_HEIGHT}, BAND_LABELS[band]);
 }
 
 typedef struct StackGeometry {
@@ -572,10 +828,35 @@ static void draw_stacked_editor(const EqualizerEditor *editor, Canvas *canvas)
                   i18n_text(lines.second));
 }
 
+static void draw_parametric_editor(const EqualizerEditor *editor, Canvas *canvas)
+{
+    const Theme *theme = editor->config.theme;
+    int width = theme->metrics.screen_width;
+    int padding = theme->metrics.padding;
+    header_draw(canvas, theme, i18n_text(STR_SETTINGS_EQ_PARAMETRIC_TITLE));
+    TextStyle band = {.font = theme->fonts.title,
+                      .color =
+                          editor->editing ? theme->colors->selection_top : theme->colors->text};
+    TextStyle detail = {.font = theme->fonts.small, .color = theme->colors->text_secondary};
+    draw_text(canvas, band, (Rect){padding, INFO_TOP, width - 2 * padding, INFO_HEIGHT},
+              editor->band_text);
+    draw_text(canvas, detail,
+              (Rect){padding, INFO_TOP + INFO_HEIGHT, width - 2 * padding, LINE_HEIGHT},
+              editor->preamp_text);
+    TextStyle hint = {.font = theme->fonts.small, .color = theme->colors->text_tertiary};
+    draw_centered(
+        canvas, hint, (Rect){0, HINT_TOP, width, LINE_HEIGHT},
+        i18n_text(editor->editing ? STR_SETTINGS_EQ_PARAM_EDIT_HINT : STR_SETTINGS_EQ_PARAM_HINT));
+}
+
 static void draw_editor(void *context, Canvas *canvas)
 {
     const EqualizerEditor *editor = context;
     const Theme *theme = editor->config.theme;
+    if (editor->parametric) {
+        draw_parametric_editor(editor, canvas);
+        return;
+    }
     if (theme_is_portrait(theme)) {
         draw_stacked_editor(editor, canvas);
         return;
@@ -585,8 +866,7 @@ static void draw_editor(void *context, Canvas *canvas)
     header_draw(canvas, theme, editor->screen.title);
     draw_info(editor, canvas);
     canvas_fill_rect(
-        canvas,
-        (Rect){COLUMN_LEFT + editor->band * column, COLUMN_TOP, column, COLUMN_HEIGHT},
+        canvas, (Rect){COLUMN_LEFT + editor->band * column, COLUMN_TOP, column, COLUMN_HEIGHT},
         editor->editing ? theme->colors->selection_background : theme->colors->header_top);
     canvas_fill_rect(canvas, (Rect){COLUMN_LEFT, ZERO_Y, width - 2 * COLUMN_LEFT, 1},
                      theme->colors->text_tertiary);

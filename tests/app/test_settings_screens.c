@@ -16,12 +16,20 @@ enum {
 
 static SettingsScreens screens;
 
-static const char *const TOP[SETTINGS_TOP_COUNT] = {
-    "Shuffle", "Repeat", "Equalizer", "Sleep timer", "Sound",
-    "Display", "Library", "Buttons", "System"};
+static const char *const TOP[SETTINGS_TOP_COUNT] = {"Shuffle",     "Repeat",  "Equalizer",
+                                                    "Sleep timer", "Sound",   "Display",
+                                                    "Library",     "Buttons", "System"};
 
-static const char *const SOUND[] = {
-    "Gain", "Output", "Filter", "Balance", "ReplayGain", "Rewind on resume", "Safe start volume"};
+static const char *const SOUND[] = {"Gain",
+                                    "Output",
+                                    "Filter",
+                                    "Balance",
+                                    "ReplayGain",
+                                    "Rewind on resume",
+                                    "Safe start volume",
+                                    "Crossfeed",
+                                    "Transitions",
+                                    "Transition length"};
 static const char *const DISPLAY[] = {"Theme",
                                       "Accent color",
                                       "Highlight",
@@ -38,8 +46,8 @@ static const char *const LIBRARY[] = {"Music folders",    "Rescan library", "Mus
                                       "Lyrics",           "Listen history", "Hidden songs"};
 static const char *const BUTTONS[] = {"Volume buttons", "Swap volume buttons", "Menu button",
                                       "Power on", "Configure"};
-static const char *const SYSTEM[] = {"Language",       "Auto off",           "USB mode",
-                                     "Ask when connected", "About",           "Settings backup"};
+static const char *const SYSTEM[] = {"Language",           "Auto off", "USB mode",
+                                     "Ask when connected", "About",    "Settings backup"};
 
 typedef struct GroupRows {
     const char *title;
@@ -111,6 +119,18 @@ static void every_row_but_rescan_opens_a_screen(void)
             CHECK_EQUAL(!rescan, screens.rows[row].opens);
         }
     }
+}
+
+static void transition_length_is_shown_only_when_transitions_are_on(void)
+{
+    start();
+    open_group(SETTINGS_SOUND);
+    int all = screens.group.model.count(screens.group.model.context);
+    CHECK_EQUAL(9, all);
+    default_store.settings.fade_transitions = true;
+    open_group(SETTINGS_SOUND);
+    all = screens.group.model.count(screens.group.model.context);
+    CHECK_EQUAL(10, all);
 }
 
 static void a_group_remembers_its_selected_row(void)
@@ -373,6 +393,7 @@ int main(void)
         TEST_CASE(the_top_level_lists_the_quick_settings_then_the_groups),
         TEST_CASE(each_group_lists_its_rows_in_order),
         TEST_CASE(every_row_but_rescan_opens_a_screen),
+        TEST_CASE(transition_length_is_shown_only_when_transitions_are_on),
         TEST_CASE(a_group_remembers_its_selected_row),
         TEST_CASE(starting_again_forgets_the_selected_rows),
         TEST_CASE(the_theme_choice_lists_every_theme_in_stored_order),
