@@ -12,7 +12,6 @@
 #include "engine/settings_store.h"
 #include "hal/audio.h"
 #include "home_art.h"
-#include "screens/bluetooth_screen.h"
 #include "screens/cover_flow_screen.h"
 #include "screens/date_time_screen.h"
 #include "screens/equalizer_screen.h"
@@ -29,7 +28,7 @@ enum {
     HOME_ITEM_COUNT = 7,
     SHELF_COUNT = 2,
     MUSIC_ITEM_COUNT = 9,
-    DIAGNOSTICS_ITEM_COUNT = 23,
+    DIAGNOSTICS_ITEM_COUNT = 22,
     START_PATH_CAPACITY = 2
 };
 
@@ -71,7 +70,6 @@ typedef struct AppScreens {
     BrowseEntry browse_entries[MUSIC_ITEM_COUNT];
     BrowseEntry shelf_entries[SHELF_COUNT];
     TestPatternScreen test_pattern;
-    BluetoothScreen bluetooth;
     EqualizerScreen equalizer;
     DateTimeScreen date_time;
     FoldersScreen folders;
@@ -97,7 +95,6 @@ typedef struct AppScreensContext {
     CoverCache *covers;
     bool *rescan_requested;
     SpokenStore *spoken;
-    BluetoothLink *bluetooth;
     EqualizerStore *equalizer;
     ClockStore *clock;
 } AppScreensContext;

@@ -408,25 +408,6 @@ static void balance_attenuates_one_chip_only(void)
     CHECK_EQUAL(0xFE, dac_balance_volume(0xF8, 24, true));
 }
 
-static void the_bluetooth_curve_sits_thirteen_units_below_single_ended(void)
-{
-    CHECK_EQUAL(0xFF, dac_volume_value(0, DAC_CURVE_BLUETOOTH));
-    CHECK_EQUAL(0x85, dac_volume_value(1, DAC_CURVE_BLUETOOTH));
-    CHECK_EQUAL(0x6B, dac_volume_value(12, DAC_CURVE_BLUETOOTH));
-    CHECK_EQUAL(0x0F, dac_volume_value(50, DAC_CURVE_BLUETOOTH));
-}
-
-static void the_louder_bluetooth_curve_tops_out_where_the_wired_one_does(void)
-{
-    CHECK_EQUAL(0xFF, dac_volume_value(0, DAC_CURVE_BLUETOOTH_LOUD));
-    CHECK_EQUAL(0x78, dac_volume_value(1, DAC_CURVE_BLUETOOTH_LOUD));
-    CHECK_EQUAL(0x5E, dac_volume_value(12, DAC_CURVE_BLUETOOTH_LOUD));
-    CHECK_EQUAL(dac_volume_value(50, DAC_CURVE_SINGLE_ENDED),
-                dac_volume_value(50, DAC_CURVE_BLUETOOTH_LOUD));
-    CHECK_EQUAL(dac_volume_value(50, DAC_CURVE_BLUETOOTH) - 13,
-                dac_volume_value(50, DAC_CURVE_BLUETOOTH_LOUD));
-}
-
 static void a_volume_ramp_moves_six_units_a_step_and_lands_on_the_target(void)
 {
     CHECK_EQUAL(0xBA, dac_ramp_next(0xC0, 0x02));
@@ -466,9 +447,7 @@ int main(void)
         TEST_CASE(replay_gain_moves_the_volume_but_never_past_the_top),
         TEST_CASE(the_balanced_curve_sits_three_units_lower),
         TEST_CASE(the_quietest_steps_start_at_stock_s_floor_and_rise_smoothly),
-        TEST_CASE(the_bluetooth_curve_sits_thirteen_units_below_single_ended),
         TEST_CASE(balance_attenuates_one_chip_only),
-        TEST_CASE(the_louder_bluetooth_curve_tops_out_where_the_wired_one_does),
         TEST_CASE(a_volume_ramp_moves_six_units_a_step_and_lands_on_the_target),
         TEST_CASE(a_volume_ramp_skips_the_inaudible_end),
     };

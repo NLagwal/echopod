@@ -112,6 +112,7 @@ Settings settings_defaults(void)
         .balance = SETTINGS_BALANCE_CENTER,
         .safe_start_volume = true,
         .safe_start_volume_level = SETTINGS_DEFAULT_SAFE_START_VOLUME,
+        .rewind_on_resume = true,
     };
 }
 
@@ -242,7 +243,8 @@ void settings_encode(const Settings *settings, uint8_t *bytes)
     bytes[LANGUAGE_FIELD] = (uint8_t)settings->language;
     bytes[DAC_FIELD] = (uint8_t)(settings->filter << FILTER_SHIFT | settings->balance);
     __builtin_memcpy(bytes + OPTIONS_FIELD, settings->options, SETTINGS_OPTION_COUNT);
-    bytes[SAFE_VOLUME_FIELD] = settings->safe_start_volume ? 1 : 0;
+    bytes[SAFE_VOLUME_FIELD] =
+        (uint8_t)((settings->safe_start_volume ? 1 : 0) | (settings->rewind_on_resume ? 2 : 0));
     bytes[SAFE_LEVEL_FIELD] = settings->safe_start_volume_level;
     for (int index = 0; index < PLAYBACK_BUTTON_COUNT; index++) {
         bytes[BUTTON_ACTIONS_FIELD + index] =
@@ -299,7 +301,7 @@ static bool values_valid(const uint8_t *bytes)
             ((bytes[DAC_FIELD] >> FILTER_SHIFT) < DAC_FILTER_COUNT &&
              (bytes[DAC_FIELD] & BALANCE_MASK) < SETTINGS_BALANCE_STEPS)) &&
            (bytes[VERSION_FIELD] < EXTENDED_VERSION ||
-            (bytes[SAFE_VOLUME_FIELD] <= 1 && bytes[SAFE_LEVEL_FIELD] <= SETTINGS_VOLUME_MAX &&
+            (bytes[SAFE_VOLUME_FIELD] <= 3 && bytes[SAFE_LEVEL_FIELD] <= SETTINGS_VOLUME_MAX &&
              button_actions_valid(bytes))) &&
            options_valid(bytes);
 }
@@ -334,10 +336,12 @@ bool settings_decode(const uint8_t *bytes, uint32_t length, Settings *settings)
         .balance = bytes[VERSION_FIELD] < DAC_VERSION ? SETTINGS_BALANCE_CENTER
                                                       : bytes[DAC_FIELD] & BALANCE_MASK,
         .safe_start_volume =
-            bytes[VERSION_FIELD] < EXTENDED_VERSION ? true : bytes[SAFE_VOLUME_FIELD] != 0,
+            bytes[VERSION_FIELD] < EXTENDED_VERSION ? true : (bytes[SAFE_VOLUME_FIELD] & 1) != 0,
         .safe_start_volume_level = bytes[VERSION_FIELD] < EXTENDED_VERSION
                                        ? (uint8_t)SETTINGS_DEFAULT_SAFE_START_VOLUME
                                        : bytes[SAFE_LEVEL_FIELD],
+        .rewind_on_resume =
+            bytes[VERSION_FIELD] < EXTENDED_VERSION ? true : (bytes[SAFE_VOLUME_FIELD] & 2) != 0,
     };
     if (bytes[VERSION_FIELD] >= EXTENDED_VERSION) {
         __builtin_memcpy(settings->button_actions, bytes + BUTTON_ACTIONS_FIELD,

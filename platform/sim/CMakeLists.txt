@@ -30,7 +30,6 @@ target_link_libraries(echo_sim_storage PUBLIC echo_hal PRIVATE echo_core echo_op
 add_executable(echo_sim
     main.c
     sim_audio.c
-    sim_bluetooth.c
     sim_clock.c
     sim_display.c
     sim_input.c

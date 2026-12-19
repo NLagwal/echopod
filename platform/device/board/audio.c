@@ -116,7 +116,6 @@ static uint8_t volume_level;
 static uint8_t stream_hardware_value;
 static void (*stream_service)(void);
 static bool volume_set;
-static bool bluetooth_louder;
 static HalReplayGain replay_mode;
 static int8_t replay_track;
 static int8_t replay_album;
@@ -781,9 +780,6 @@ void hal_audio_seek(uint32_t position_ms)
 
 static DacCurve output_curve(void)
 {
-    if (board_bluetooth_routed()) {
-        return bluetooth_louder ? DAC_CURVE_BLUETOOTH_LOUD : DAC_CURVE_BLUETOOTH;
-    }
 #ifdef ECHO_BOARD_NEO
     return DAC_CURVE_SINGLE_ENDED;
 #endif
@@ -841,12 +837,6 @@ void hal_audio_set_replay_gain(int8_t track_half_db, int8_t album_half_db, bool 
     replay_track = track_half_db;
     replay_album = album_half_db;
     replay_album_known = album_known;
-    apply_volume();
-}
-
-void hal_audio_set_bluetooth_level(HalAudioBluetoothLevel level)
-{
-    bluetooth_louder = level == HAL_AUDIO_BLUETOOTH_LOUDER;
     apply_volume();
 }
 

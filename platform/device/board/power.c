@@ -175,7 +175,6 @@ static void release_power_hold(void)
 void board_power_cut(void)
 {
     board_backlight_off();
-    board_bluetooth_off();
     release_power_hold();
 }
 
@@ -191,6 +190,5 @@ void hal_power_off(void)
     }
     dac_path_stop_if_up();
     board_backlight_off();
-    board_bluetooth_off();
     release_power_hold();
 }

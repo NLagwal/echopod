@@ -60,9 +60,6 @@ HalJackPins hal_audio_jack_pins(void)
 bool board_jack_poll(void)
 {
     prepare_pins();
-    if (board_bluetooth_routed() || board_bluetooth_settling()) {
-        return false;
-    }
 #ifdef ECHO_BOARD_NEO
     return jack_sense_sample(&sense, jack_kind_of(gpio_read(SINGLE_ENDED_SENSE), true));
 #else

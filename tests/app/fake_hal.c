@@ -4,7 +4,6 @@
 
 #include "app/startup.h"
 #include "hal/audio.h"
-#include "hal/bluetooth.h"
 #include "hal/clock.h"
 #include "hal/display.h"
 #include "hal/input.h"
@@ -143,14 +142,6 @@ typedef struct FakeHal {
     bool dma_tone_running;
     uint32_t dma_tone_rate;
     int audio_service_count;
-    HalBluetoothStatus bluetooth;
-    bool bluetooth_powered;
-    int bluetooth_scan_count;
-    int bluetooth_stop_count;
-    int bluetooth_service_count;
-    int bluetooth_connect_count;
-    HalBluetoothDevice bluetooth_connected_to;
-    int bluetooth_disconnect_count;
     HalUsbMode usb_mode;
     bool usb_prompt;
     bool card_missing;
@@ -734,18 +725,6 @@ FakeReplayGain fake_hal_audio_replay_gain(void)
     return (FakeReplayGain){replay_mode, replay_track, replay_album, replay_album_known};
 }
 
-static HalAudioBluetoothLevel bluetooth_level;
-
-void hal_audio_set_bluetooth_level(HalAudioBluetoothLevel level)
-{
-    bluetooth_level = level;
-}
-
-int fake_hal_audio_bluetooth_level(void)
-{
-    return (int)bluetooth_level;
-}
-
 static bool slow_clock_allowed;
 
 void hal_audio_allow_slow_clock(bool allowed)
@@ -1067,98 +1046,6 @@ HalStartInfo hal_system_start_info(void)
 HalStackUsage hal_system_stack_usage(void)
 {
     return (HalStackUsage){.used = 0, .capacity = 0};
-}
-
-HalBluetoothStatus *fake_hal_bluetooth(void)
-{
-    return &fake.bluetooth;
-}
-
-bool fake_hal_bluetooth_powered(void)
-{
-    return fake.bluetooth_powered;
-}
-
-int fake_hal_bluetooth_scan_count(void)
-{
-    return fake.bluetooth_scan_count;
-}
-
-int fake_hal_bluetooth_service_count(void)
-{
-    return fake.bluetooth_service_count;
-}
-
-void hal_bluetooth_set_power(bool on)
-{
-    HalBluetoothStatus kept = fake.bluetooth;
-    fake.bluetooth_powered = on;
-    fake.bluetooth = (HalBluetoothStatus){.state = on ? HAL_BLUETOOTH_STARTING : HAL_BLUETOOTH_OFF,
-                                          .device_count = kept.device_count,
-                                          .link = kept.link};
-    memcpy(fake.bluetooth.devices, kept.devices, sizeof kept.devices);
-}
-
-void hal_bluetooth_stop_scan(void)
-{
-    fake.bluetooth_stop_count++;
-    if (fake.bluetooth.state == HAL_BLUETOOTH_SCANNING) {
-        fake.bluetooth.state = HAL_BLUETOOTH_READY;
-    }
-}
-
-int fake_hal_bluetooth_stop_count(void)
-{
-    return fake.bluetooth_stop_count;
-}
-
-void hal_bluetooth_scan(void)
-{
-    fake.bluetooth_scan_count++;
-    if (fake.bluetooth.state == HAL_BLUETOOTH_READY) {
-        fake.bluetooth.state = HAL_BLUETOOTH_SCANNING;
-    }
-}
-
-int fake_hal_bluetooth_connect_count(void)
-{
-    return fake.bluetooth_connect_count;
-}
-
-const HalBluetoothDevice *fake_hal_bluetooth_connect_target(void)
-{
-    return &fake.bluetooth_connected_to;
-}
-
-int fake_hal_bluetooth_disconnect_count(void)
-{
-    return fake.bluetooth_disconnect_count;
-}
-
-void hal_bluetooth_connect(const HalBluetoothDevice *device)
-{
-    fake.bluetooth_connect_count++;
-    fake.bluetooth_connected_to = *device;
-}
-
-void hal_bluetooth_disconnect(void)
-{
-    fake.bluetooth_disconnect_count++;
-}
-
-void hal_bluetooth_set_stream(bool on)
-{
-    fake.bluetooth.streaming = on;
-}
-
-void hal_bluetooth_service(void)
-{
-    fake.bluetooth_service_count++;
-}
-
-const HalBluetoothStatus *hal_bluetooth_status(void)
-{
-    return &fake.bluetooth;
 }
 
 bool hal_dir_open(HalDir *dir, const char *path)

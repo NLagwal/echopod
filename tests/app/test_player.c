@@ -245,6 +245,25 @@ static void pausing_and_resuming_follow_the_toggle(void)
     CHECK_EQUAL(PLAYER_PLAYING, player_status(started).state);
 }
 
+static void pausing_rewinds_by_the_pause_duration(void)
+{
+    Player *started = playing(0);
+    fake_hal_audio_set_position(42000);
+    fake_hal_set_milliseconds(0);
+    player_toggle_pause(started);
+    fake_hal_set_milliseconds(60000);
+    player_toggle_pause(started);
+    CHECK_EQUAL(39000, fake_hal_audio_last_seek());
+    started->rewind_on_resume = false;
+    fake_hal_audio_set_position(42000);
+    fake_hal_set_milliseconds(100000);
+    player_toggle_pause(started);
+    fake_hal_set_milliseconds(160000);
+    int seeks = fake_hal_audio_seek_count();
+    player_toggle_pause(started);
+    CHECK_EQUAL(seeks, fake_hal_audio_seek_count());
+}
+
 static void an_unplayable_track_is_skipped(void)
 {
     Player *started = playing(0);
@@ -387,7 +406,7 @@ static void a_saved_session_resumes_paused_at_its_position(void)
     CHECK_EQUAL(plays_before, fake_hal_audio_play_count());
     player_toggle_pause(&resumed);
     CHECK(path_is(fake_hal_audio_playing_path(), SHOOT_TO_THRILL_PATH));
-    CHECK_EQUAL(42000, fake_hal_audio_play_start());
+    CHECK_EQUAL(22000, fake_hal_audio_play_start());
 }
 
 static void a_session_from_another_library_is_ignored(void)
@@ -573,7 +592,7 @@ static void a_session_resumes_inside_an_added_song(void)
     CHECK_EQUAL(HELP, player_status(&resumed).track);
     player_toggle_pause(&resumed);
     CHECK(path_is(fake_hal_audio_playing_path(), HELP_PATH));
-    CHECK_EQUAL(42000, fake_hal_audio_play_start());
+    CHECK_EQUAL(22000, fake_hal_audio_play_start());
     CHECK(path_is(fake_hal_audio_queued_path(), SHOOT_TO_THRILL_PATH));
 }
 
@@ -678,6 +697,7 @@ int main(void)
         TEST_CASE(seeking_moves_the_playing_track),
         TEST_CASE(seeking_a_resumed_track_moves_where_it_will_start),
         TEST_CASE(pausing_and_resuming_follow_the_toggle),
+        TEST_CASE(pausing_rewinds_by_the_pause_duration),
         TEST_CASE(an_unplayable_track_is_skipped),
         TEST_CASE(a_chosen_track_that_cannot_open_is_skipped),
         TEST_CASE(a_next_track_that_cannot_open_is_skipped_around_with_repeat_all),

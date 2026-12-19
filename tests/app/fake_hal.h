@@ -7,7 +7,6 @@
 
 #include "core/key.h"
 #include "hal/audio.h"
-#include "hal/bluetooth.h"
 #include "hal/power.h"
 #include "hal/storage.h"
 #include "hal/time.h"
@@ -59,14 +58,6 @@ int fake_hal_loop_bench_count(void);
 int fake_hal_core1_test_count(void);
 int fake_hal_core1_accel_count(void);
 int fake_hal_audio_service_count(void);
-HalBluetoothStatus *fake_hal_bluetooth(void);
-bool fake_hal_bluetooth_powered(void);
-int fake_hal_bluetooth_scan_count(void);
-int fake_hal_bluetooth_stop_count(void);
-int fake_hal_bluetooth_service_count(void);
-int fake_hal_bluetooth_connect_count(void);
-const HalBluetoothDevice *fake_hal_bluetooth_connect_target(void);
-int fake_hal_bluetooth_disconnect_count(void);
 void fake_hal_queue_transition(Key key, bool pressed, uint32_t time_ms);
 uint16_t fake_hal_pixel(int x, int y);
 HalDisplayRotation fake_hal_display_rotation(void);
@@ -106,7 +97,6 @@ int fake_hal_audio_gain(void);
 int fake_hal_audio_filter(void);
 int fake_hal_audio_balance(void);
 int fake_hal_audio_output(void);
-int fake_hal_audio_bluetooth_level(void);
 
 typedef struct FakeReplayGain {
     HalReplayGain mode;

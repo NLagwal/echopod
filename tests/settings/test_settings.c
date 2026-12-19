@@ -432,6 +432,7 @@ static void check_same_values(const Settings *expected, const Settings *actual)
     CHECK_EQUAL(expected->balance, actual->balance);
     CHECK_EQUAL(expected->safe_start_volume, actual->safe_start_volume);
     CHECK_EQUAL(expected->safe_start_volume_level, actual->safe_start_volume_level);
+    CHECK_EQUAL(expected->rewind_on_resume, actual->rewind_on_resume);
 }
 
 static void the_new_options_default_to_their_first_choice(void)
@@ -442,7 +443,7 @@ static void the_new_options_default_to_their_first_choice(void)
     }
     CHECK_EQUAL(COVER_FLOW_FIVE_COVERS, settings.options[OPTION_COVER_FLOW_COVERS]);
     CHECK_EQUAL(ANIMATION_NORMAL, settings.options[OPTION_ANIMATION_SPEED]);
-    CHECK_EQUAL(BLUETOOTH_LEVEL_STANDARD, settings.options[OPTION_BLUETOOTH_LEVEL]);
+    CHECK_EQUAL(0, settings.options[OPTION_BLUETOOTH_LEVEL]);
     CHECK_EQUAL(USB_PROMPT_ON, settings.options[OPTION_USB_PROMPT]);
     CHECK_EQUAL(LISTEN_HISTORY_ON, settings.options[OPTION_LISTEN_HISTORY]);
     CHECK_EQUAL(2, settings_option_count(OPTION_COVER_FLOW_COVERS));
@@ -481,7 +482,7 @@ static void a_version_12_file_is_56_bytes_with_the_checksum_at_the_end(void)
     CHECK_EQUAL(ANIMATION_FASTER, bytes[OPTIONS_FIELD + OPTION_ANIMATION_SPEED]);
     CHECK_EQUAL(1, bytes[OPTIONS_FIELD + OPTION_LISTEN_HISTORY]);
     CHECK_EQUAL(NP_FACE_OPTION_SLOTS - 1, bytes[NOW_PLAYING_FACE_FIELD]);
-    CHECK_EQUAL(1, bytes[46]);
+    CHECK_EQUAL(3, bytes[46]);
     CHECK_EQUAL(SETTINGS_DEFAULT_SAFE_START_VOLUME, bytes[47]);
     CHECK_EQUAL(0, bytes[48]);
     uint32_t checksum = hash_update(HASH_START, bytes, CURRENT_CHECKSUM_FIELD);
@@ -511,6 +512,7 @@ static void a_version_11_file_keeps_its_values_and_uses_the_new_defaults(void)
     CHECK_EQUAL(settings.balance, decoded.balance);
     CHECK(decoded.safe_start_volume);
     CHECK_EQUAL(SETTINGS_DEFAULT_SAFE_START_VOLUME, decoded.safe_start_volume_level);
+    CHECK(decoded.rewind_on_resume);
 }
 static void safe_start_volume_caps_the_starting_volume(void)
 {
@@ -528,13 +530,19 @@ static void the_new_fields_survive_a_round_trip(void)
     Settings settings = custom_settings();
     settings.safe_start_volume = false;
     settings.safe_start_volume_level = 35;
+    settings.rewind_on_resume = false;
     uint8_t bytes[SETTINGS_FILE_SIZE];
     settings_encode(&settings, bytes);
     Settings decoded;
     CHECK(settings_decode(bytes, sizeof bytes, &decoded));
     CHECK(!decoded.safe_start_volume);
     CHECK_EQUAL(35, decoded.safe_start_volume_level);
+    CHECK(!decoded.rewind_on_resume);
     bytes[47] = SETTINGS_VOLUME_MAX + 1;
+    put_checksum(bytes, CURRENT_CHECKSUM_FIELD);
+    CHECK(!settings_decode(bytes, sizeof bytes, &decoded));
+    settings_encode(&settings, bytes);
+    bytes[46] = 4;
     put_checksum(bytes, CURRENT_CHECKSUM_FIELD);
     CHECK(!settings_decode(bytes, sizeof bytes, &decoded));
 }

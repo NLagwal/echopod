@@ -11,17 +11,17 @@
 #include "theme_store.h"
 
 enum {
-    TOP_GROUPS = 5
+    TOP_GROUPS = 4
 };
 
 static SettingsScreens screens;
 
 static const char *const TOP[SETTINGS_TOP_COUNT] = {
-    "Shuffle", "Repeat",  "Bluetooth", "Equalizer", "Sleep timer",
-    "Sound",   "Display", "Library",   "Buttons",   "System"};
+    "Shuffle", "Repeat", "Equalizer", "Sleep timer", "Sound",
+    "Display", "Library", "Buttons", "System"};
 
 static const char *const SOUND[] = {
-    "Gain", "Output", "Filter", "Balance", "Bluetooth level", "ReplayGain", "Safe start volume"};
+    "Gain", "Output", "Filter", "Balance", "ReplayGain", "Rewind on resume", "Safe start volume"};
 static const char *const DISPLAY[] = {"Theme",
                                       "Accent color",
                                       "Highlight",

@@ -1,7 +1,6 @@
 add_library(echo_app STATIC
     app.c
     app_screens.c
-    bluetooth_link.c
     browse_screen.c
     default_theme.c
     diagnostics_values.c
@@ -13,7 +12,6 @@ add_library(echo_app STATIC
     settings_screens.c
     theme_assets.c
     theme_store.c
-    screens/bluetooth_screen.c
     screens/charge_screen.c
     screens/cover_flow_screen.c
     screens/date_time_screen.c

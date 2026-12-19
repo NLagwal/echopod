@@ -10,7 +10,6 @@ enum {
     FILL_INSET = 2,
     NUB_DIVISOR = 5,
     BOLT_WIDTH_TENTHS = 6,
-    BLUETOOTH_WIDTH_TENTHS = 7,
     MODE_ICON_WIDTH = 13,
     TENTHS = 10,
     FULL_PERCENT = 100,
@@ -59,19 +58,11 @@ Rect status_bar_playback_area(const Theme *theme)
     return (Rect){theme->metrics.padding, icon_top(theme), size, size};
 }
 
-Rect status_bar_bluetooth_area(const Theme *theme)
-{
-    Rect playback = status_bar_playback_area(theme);
-    int width = playback.width * BLUETOOTH_WIDTH_TENTHS / TENTHS;
-    return (Rect){playback.x + playback.width + theme->metrics.padding / 2, playback.y,
-                  width > 0 ? width : 1, playback.height};
-}
-
 Rect status_bar_shuffle_area(const Theme *theme)
 {
-    Rect bluetooth = status_bar_bluetooth_area(theme);
-    return (Rect){bluetooth.x + bluetooth.width + theme->metrics.padding / 2, bluetooth.y,
-                  MODE_ICON_WIDTH, bluetooth.height};
+    Rect playback = status_bar_playback_area(theme);
+    return (Rect){playback.x + playback.width + theme->metrics.padding / 2, playback.y,
+                  MODE_ICON_WIDTH, playback.height};
 }
 
 Rect status_bar_repeat_area(const Theme *theme)
@@ -170,8 +161,8 @@ static int clock_room(const Font *font, const char *clock)
 
 Rect status_bar_clock_area(const Theme *theme, StatusBarState state)
 {
-    Rect bluetooth = status_bar_bluetooth_area(theme);
-    Rect last = state.play_modes ? status_bar_repeat_area(theme) : bluetooth;
+    Rect playback = status_bar_playback_area(theme);
+    Rect last = state.play_modes ? status_bar_repeat_area(theme) : playback;
     int gap = percent_gap(theme);
     int left = last.x + last.width + gap;
     int right = right_items_left(theme, state) - gap;
@@ -185,7 +176,7 @@ Rect status_bar_clock_area(const Theme *theme, StatusBarState state)
     if (width == 0 || x < left || x + width > limit) {
         return (Rect){0, 0, 0, 0};
     }
-    return (Rect){x, bluetooth.y, width, bluetooth.height};
+    return (Rect){x, playback.y, width, playback.height};
 }
 
 static void draw_percent(Canvas *canvas, const Theme *theme, uint8_t percent, bool charging)
@@ -267,12 +258,6 @@ void status_bar_draw(Canvas *canvas, const Theme *theme, StatusBarState state)
         draw_icon(canvas, theme, THEME_ICON_STATUS_PLAY, (Icon){.area = icon, .color = color});
     } else if (state.playback == STATUS_PLAYBACK_PAUSED) {
         draw_icon(canvas, theme, THEME_ICON_STATUS_PAUSE, (Icon){.area = icon, .color = color});
-    }
-    if (state.bluetooth != STATUS_BLUETOOTH_OFF) {
-        Color tint =
-            state.bluetooth == STATUS_BLUETOOTH_CONNECTED ? color : theme->colors->text_tertiary;
-        Icon rune = {.area = status_bar_bluetooth_area(theme), .color = tint};
-        draw_icon(canvas, theme, THEME_ICON_STATUS_BLUETOOTH, rune);
     }
     if (state.play_modes && state.shuffle) {
         icon_draw_shuffle(canvas, status_bar_shuffle_area(theme), color);

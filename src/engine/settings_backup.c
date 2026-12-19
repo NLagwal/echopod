@@ -1,6 +1,5 @@
 #include "engine/settings_backup.h"
 #include "core/hash.h"
-#include "engine/bluetooth_store.h"
 #include "engine/clock_store.h"
 #include "engine/equalizer_store.h"
 #include "engine/favorites_store.h"
@@ -8,7 +7,6 @@
 #include "engine/player.h"
 #include "engine/settings_store.h"
 #include "engine/spoken_store.h"
-#include "hal/bluetooth.h"
 #include "hal/storage.h"
 #include "library/favorites.h"
 #include "library/music_folders.h"
@@ -23,9 +21,7 @@ enum {
     HEADER_BYTES = 12,
     CHUNK_BYTES = 256,
     BACKUP_VERSION = 1,
-    ENTRY_COUNT = 10,
-    BLUETOOTH_RECORD_BYTES = 5 +
-        BLUETOOTH_STORE_DEVICES * (HAL_BLUETOOTH_ADDRESS_SIZE + HAL_BLUETOOTH_NAME_CAPACITY),
+    ENTRY_COUNT = 9,
     THEME_RECORD_BYTES = 28,
     MAGIC_VALUE = 0x4B424D45
 };
@@ -39,7 +35,6 @@ static const BackupEntry ENTRIES[ENTRY_COUNT] = {
     {FAVORITES_STORE_PATH, FAVORITES_FILE_CAPACITY},
     {FOLDERS_STORE_PATH, MUSIC_FOLDERS_FILE_BYTES},
     {SPOKEN_STORE_PATH, BOOKMARKS_FILE_CAPACITY},
-    {BLUETOOTH_STORE_PATH, BLUETOOTH_RECORD_BYTES},
     {CLOCK_RECORD_PATH, CLOCK_RECORD_BYTES},
     {PLAYER_RESUME_PATH, RESUME_STATE_SIZE},
     {PLAYER_UP_NEXT_PATH, UP_NEXT_STATE_SIZE},

@@ -122,11 +122,6 @@ typedef enum AnimationSpeed {
 } AnimationSpeed;
 
 enum {
-    BLUETOOTH_LEVEL_STANDARD,
-    BLUETOOTH_LEVEL_LOUDER
-};
-
-enum {
     USB_PROMPT_ON,
     USB_PROMPT_OFF
 };
@@ -274,6 +269,7 @@ typedef struct Settings {
     uint8_t balance;
     bool safe_start_volume;
     uint8_t safe_start_volume_level;
+    bool rewind_on_resume;
     uint8_t button_actions[PLAYBACK_BUTTON_COUNT];
     uint8_t options[SETTINGS_OPTION_COUNT];
 } Settings;

@@ -4,7 +4,8 @@
 #include "core/resident.h"
 
 enum {
-    VERSION = 2,
+    VERSION = 3,
+    VERSION_2 = 2,
     VERSION_1 = 1,
     VERSION_1_SIZE = 20,
     MAGIC_SIZE = 4,
@@ -77,9 +78,24 @@ static bool header_valid(const uint8_t *bytes, uint32_t checksum_field,
            checksum == checksum_of(bytes, checksum_field);
 }
 
+static uint8_t decoded_preset(const uint8_t *bytes)
+{
+    uint8_t raw = bytes[PRESET_FIELD];
+    if (bytes[VERSION_FIELD] == VERSION) {
+        return raw <= EQUALIZER_PRESET_FILE ? raw : 0xFF;
+    }
+    if (raw == 7) {
+        return EQUALIZER_PRESET_CUSTOM;
+    }
+    if (raw == 8) {
+        return EQUALIZER_PRESET_FILE;
+    }
+    return raw <= 6 ? EQUALIZER_PRESET_OFF : 0xFF;
+}
+
 static bool values_valid(const uint8_t *bytes, bool has_name)
 {
-    if (bytes[PRESET_FIELD] >= EQUALIZER_PRESET_COUNT) {
+    if (decoded_preset(bytes) == 0xFF) {
         return false;
     }
     for (int band = 0; band < EQUALIZER_CUSTOM_BANDS; band++) {
@@ -95,7 +111,7 @@ static bool values_valid(const uint8_t *bytes, bool has_name)
 
 static void decode_common(const uint8_t *bytes, EqualizerChoice *choice)
 {
-    choice->preset = (EqualizerPreset)bytes[PRESET_FIELD];
+    choice->preset = (EqualizerPreset)decoded_preset(bytes);
     for (int band = 0; band < EQUALIZER_CUSTOM_BANDS; band++) {
         choice->custom_gains[band] = (int8_t)(bytes[GAINS_FIELD + band] - GAIN_OFFSET);
     }
@@ -115,8 +131,9 @@ bool equalizer_file_decode(const uint8_t *bytes, uint32_t length, EqualizerChoic
         decode_common(bytes, choice);
         return true;
     }
-    if (bytes[VERSION_FIELD] != VERSION || length < EQUALIZER_FILE_SIZE ||
-        !header_valid(bytes, CHECKSUM_FIELD, VERSION) || !values_valid(bytes, true)) {
+    uint8_t version = bytes[VERSION_FIELD];
+    if ((version != VERSION && version != VERSION_2) || length < EQUALIZER_FILE_SIZE ||
+        !header_valid(bytes, CHECKSUM_FIELD, version) || !values_valid(bytes, true)) {
         return false;
     }
     *choice = equalizer_file_defaults();

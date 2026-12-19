@@ -1,5 +1,4 @@
 add_library(echo_engine STATIC
-    bluetooth_store.c
     card_files.c
     clock_store.c
     cover_cache.c

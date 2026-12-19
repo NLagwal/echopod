@@ -77,7 +77,6 @@ set(ECHO_DEVICE_LOGIC_SOURCES
     backlight.c
     battery_gauge.c
     watchdog.c
-    bt_module.c
     card_write.c
     core1_aac.c
     core1_alac.c
@@ -133,7 +132,6 @@ if(CMAKE_CROSSCOMPILING)
     set_source_files_properties(
         audio_math.c
         battery_gauge.c
-        bt_module.c
         core1_control.c
         dac_sequence.c
         emmc_layout.c

@@ -345,11 +345,6 @@ void hal_audio_set_output(HalAudioOutput output)
     unlock();
 }
 
-void hal_audio_set_bluetooth_level(HalAudioBluetoothLevel level)
-{
-    (void)level;
-}
-
 void hal_audio_set_replay_gain_mode(HalReplayGain mode)
 {
     (void)mode;

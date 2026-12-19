@@ -162,12 +162,8 @@ static bool dac_read(void *context, uint8_t address, uint32_t map, uint8_t *valu
 static void dac_set_pin(void *context, DacPin pin, bool level)
 {
     (void)context;
-    if (pin == DAC_PIN_MUTE || pin == DAC_PIN_ENABLE_A) {
-        level = board_bluetooth_pin(pin == DAC_PIN_MUTE, level);
-    }
     if (pin == DAC_PIN_AMP) {
         amp_wanted = level;
-        level = level && !(board_bluetooth_routed() && board_saving(HAL_SAVING_AMP_OFF));
         amp_on = level;
     }
     gpio_output(DAC_PINS[pin], level);
@@ -180,7 +176,7 @@ void dac_path_follow_route(void)
     }
 #ifdef ECHO_BOARD_NEO
     if (dac_up) {
-        gpio_output(DAC_PINS[DAC_PIN_RESET], board_bluetooth_routed());
+        gpio_output(DAC_PINS[DAC_PIN_RESET], false);
     }
 #endif
 }

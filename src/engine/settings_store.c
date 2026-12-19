@@ -74,6 +74,7 @@ void settings_store_restore_playback(const SettingsStore *store, Player *player,
     player_change_volume(player, (int)settings->volume - (int)player_status(player).volume);
     player_set_shuffle(player, settings->shuffle, seed);
     player_set_repeat(player, settings->repeat);
+    player->rewind_on_resume = settings->rewind_on_resume;
 }
 
 void settings_store_apply_hardware(const Settings *settings)
@@ -83,10 +84,6 @@ void settings_store_apply_hardware(const Settings *settings)
     hal_audio_set_filter(settings->filter);
     hal_audio_set_balance(settings->balance);
     hal_audio_set_output(HAL_OUTPUTS[settings->output]);
-    hal_audio_set_bluetooth_level(settings->options[OPTION_BLUETOOTH_LEVEL] ==
-                                          BLUETOOTH_LEVEL_LOUDER
-                                      ? HAL_AUDIO_BLUETOOTH_LOUDER
-                                      : HAL_AUDIO_BLUETOOTH_STANDARD);
     hal_audio_set_replay_gain_mode((HalReplayGain)settings->options[OPTION_REPLAY_GAIN]);
     hal_system_set_usb_mode(HAL_USB_MODES[settings->usb_mode]);
     hal_system_set_dac_volume(settings->dac_volume);

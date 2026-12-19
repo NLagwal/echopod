@@ -51,12 +51,11 @@ enum {
     HOME_SETTINGS_INDEX = 1,
     HOME_NOW_PLAYING_INDEX = 3,
     SETTINGS_REPEAT_INDEX = 1,
-    SETTINGS_BLUETOOTH_INDEX = 2,
-    SETTINGS_EQUALIZER_INDEX = 3,
-    SETTINGS_SLEEP_INDEX = 4,
-    SETTINGS_FIRST_GROUP_INDEX = 5,
+    SETTINGS_EQUALIZER_INDEX = 2,
+    SETTINGS_SLEEP_INDEX = 3,
+    SETTINGS_FIRST_GROUP_INDEX = 4,
     SOUND_GAIN_ROW = 0,
-    SOUND_REPLAY_GAIN_ROW = 5,
+    SOUND_REPLAY_GAIN_ROW = 4,
     DISPLAY_THEME_ROW = 0,
     DISPLAY_ACCENT_ROW = 1,
     DISPLAY_HIGHLIGHT_ROW = 2,
@@ -89,8 +88,8 @@ enum {
     IDLE_MS = 20000,
     DIAGNOSTICS_KEY_TEST_INDEX = 0,
     DIAGNOSTICS_CPU_CLOCK_INDEX = 3,
-    DIAGNOSTICS_POWER_TAPS_INDEX = 10,
-    DIAGNOSTICS_ACCEL_INDEX = 13,
+    DIAGNOSTICS_POWER_TAPS_INDEX = 9,
+    DIAGNOSTICS_ACCEL_INDEX = 12,
     FIFTEEN_MINUTES_MS = 15 * 60 * 1000,
     GOODBYE_MS = 1000,
     SPLASH_FADE_MS = 300,
@@ -284,14 +283,6 @@ static void audio_gets_a_turn_after_every_strip(void)
     int before = fake_hal_audio_service_count();
     step();
     CHECK(fake_hal_audio_service_count() - before >= HAL_DISPLAY_HEIGHT / 34 + 1);
-}
-
-static void bluetooth_gets_a_turn_after_every_strip(void)
-{
-    start_app();
-    int before = fake_hal_bluetooth_service_count();
-    step();
-    CHECK(fake_hal_bluetooth_service_count() - before >= HAL_DISPLAY_HEIGHT / 34 + 1);
 }
 
 static void a_step_writes_one_full_frame_and_presents_it(void)
@@ -691,8 +682,8 @@ static void the_equalizer_opens_from_settings_and_is_applied(void)
     CHECK_EQUAL(0, fake_hal_equalizer().band_count);
     open_top_setting(SETTINGS_EQUALIZER_INDEX);
     CHECK(title_is("Equalizer"));
-    move_down(2);
-    CHECK_EQUAL(2, fake_hal_equalizer().band_count);
+    move_down(1);
+    CHECK_EQUAL(EQUALIZER_CUSTOM_BANDS, fake_hal_equalizer().band_count);
     tap(KEY_BACK);
     CHECK(title_is("Settings"));
 }
@@ -1480,7 +1471,6 @@ static void a_fresh_card_gets_the_player_files_and_a_first_scan(void)
           2500);
     CHECK_EQUAL(4096, fake_hal_reserved_size("/.echo/scan.bin"));
     CHECK_EQUAL(4096, fake_hal_reserved_size("/.echo/upnext.bin"));
-    CHECK_EQUAL(4096, fake_hal_reserved_size("/.echo/bluetooth.bin"));
     CHECK_EQUAL(4096, fake_hal_reserved_size("/.echo/equalizer.bin"));
     CHECK_EQUAL(1024 * 1024, fake_hal_reserved_size("/.echo/history.bin"));
     CHECK_EQUAL(4096, fake_hal_reserved_size("/.echo/update.bin"));
@@ -1492,7 +1482,7 @@ static void a_fresh_card_gets_the_player_files_and_a_first_scan(void)
 static void a_card_that_has_the_files_is_not_rescanned(void)
 {
     start_on_a_fresh_card(HAL_RESERVE_EXISTS);
-    CHECK_EQUAL(18, fake_hal_reserve_count());
+    CHECK_EQUAL(17, fake_hal_reserve_count());
     step();
     CHECK_EQUAL(0, fake_hal_scratch_borrow_count());
 }
@@ -1767,7 +1757,6 @@ static void a_cable_start_opens_the_charge_screen(void)
     CHECK(app_charging());
     wait_ms(100);
     CHECK(fake_hal_display_on());
-    CHECK(!fake_hal_bluetooth_powered());
 }
 
 static void an_empty_battery_saves_and_turns_the_player_off(void)
@@ -4347,7 +4336,6 @@ int main(void)
         TEST_CASE(waking_keeps_the_screen_on_for_a_full_timeout),
         TEST_CASE(a_step_writes_one_full_frame_and_presents_it),
         TEST_CASE(audio_gets_a_turn_after_every_strip),
-        TEST_CASE(bluetooth_gets_a_turn_after_every_strip),
         TEST_CASE(an_unchanged_frame_sends_no_pixels),
         TEST_CASE(moving_the_selection_sends_only_part_of_the_screen),
         TEST_CASE(restarting_the_app_sends_a_whole_frame_again),

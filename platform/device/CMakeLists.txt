@@ -1,6 +1,5 @@
 add_executable(echo_device
     board/audio.c
-    board/bluetooth.c
     board/clock.c
     board/clock_switch.c
     board/core1.c
@@ -252,7 +251,6 @@ set_source_files_properties(board/libc.c board/startup.c PROPERTIES
 if(CMAKE_CROSSCOMPILING)
     set_source_files_properties(
         board/audio.c
-        board/bluetooth.c
         board/clock_switch.c
         board/core1.c
         board/cru.c

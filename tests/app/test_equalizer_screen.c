@@ -66,43 +66,41 @@ static EqualizerChoice saved_choice(void)
     return choice;
 }
 
-static void the_picker_lists_the_stock_presets_and_custom(void)
+static void the_picker_lists_custom_and_file_profiles(void)
 {
     open_picker();
     CHECK(strcmp("Off", equalizer_screen_summary(&equalizer)) == 0);
-    CHECK(strcmp("Retro", equalizer_screen_preset_name(EQUALIZER_PRESET_RETRO)) == 0);
-    CHECK(strcmp("Unique", equalizer_screen_preset_name(EQUALIZER_PRESET_UNIQUE)) == 0);
     CHECK(strcmp("Custom", equalizer_screen_preset_name(EQUALIZER_PRESET_CUSTOM)) == 0);
+    CHECK_EQUAL('\0', equalizer_screen_preset_name(EQUALIZER_PRESET_FILE)[0]);
 }
 
-static void moving_through_the_list_plays_each_preset(void)
+static void moving_through_the_list_plays_the_custom_curve(void)
 {
     Screen *picker = open_picker();
     tap(picker, KEY_VOLUME_UP);
-    CHECK_EQUAL(EQUALIZER_PRESET_RETRO, store.choice.preset);
-    CHECK_EQUAL(4, fake_hal_equalizer().band_count);
-    tap(picker, KEY_VOLUME_UP);
-    CHECK_EQUAL(EQUALIZER_PRESET_BASS, store.choice.preset);
+    CHECK_EQUAL(EQUALIZER_PRESET_CUSTOM, store.choice.preset);
+    CHECK_EQUAL(EQUALIZER_CUSTOM_BANDS, fake_hal_equalizer().band_count);
     CHECK_EQUAL(63, fake_hal_equalizer().bands[0].frequency_hz);
-    CHECK(strcmp("Bass", equalizer_screen_summary(&equalizer)) == 0);
+    tap(picker, KEY_VOLUME_UP);
+    CHECK_EQUAL(EQUALIZER_PRESET_OFF, store.choice.preset);
+    tap(picker, KEY_VOLUME_UP);
+    CHECK_EQUAL(EQUALIZER_PRESET_CUSTOM, store.choice.preset);
+    CHECK(strcmp("Custom", equalizer_screen_summary(&equalizer)) == 0);
 }
 
 static void leaving_the_picker_saves_what_is_playing(void)
 {
     Screen *picker = open_picker();
     tap(picker, KEY_VOLUME_UP);
-    tap(picker, KEY_VOLUME_UP);
-    tap(picker, KEY_VOLUME_UP);
     CHECK_EQUAL(SCREEN_ACTION_POP, tap(picker, KEY_BACK).type);
-    CHECK_EQUAL(EQUALIZER_PRESET_HEAVY, saved_choice().preset);
+    CHECK_EQUAL(EQUALIZER_PRESET_CUSTOM, saved_choice().preset);
 }
 
 static void choosing_a_preset_closes_the_picker(void)
 {
     Screen *picker = open_picker();
-    tap(picker, KEY_VOLUME_UP);
     CHECK_EQUAL(SCREEN_ACTION_POP, tap(picker, KEY_PLAY).type);
-    CHECK_EQUAL(EQUALIZER_PRESET_RETRO, saved_choice().preset);
+    CHECK_EQUAL(EQUALIZER_PRESET_OFF, store.choice.preset);
 }
 
 static void the_editor_opens_picking_the_first_band(void)
@@ -481,8 +479,8 @@ static void the_grabbed_band_and_its_knob_stay_visible_in_every_theme(void)
 int main(void)
 {
     static const TestCase cases[] = {
-        TEST_CASE(the_picker_lists_the_stock_presets_and_custom),
-        TEST_CASE(moving_through_the_list_plays_each_preset),
+        TEST_CASE(the_picker_lists_custom_and_file_profiles),
+        TEST_CASE(moving_through_the_list_plays_the_custom_curve),
         TEST_CASE(leaving_the_picker_saves_what_is_playing),
         TEST_CASE(choosing_a_preset_closes_the_picker),
         TEST_CASE(the_editor_opens_picking_the_first_band),

@@ -5,6 +5,7 @@
 #include "sound/equalizer_file.h"
 
 enum {
+    VERSION_FIELD = 4,
     PRESET_FIELD = 6,
     GAINS_FIELD = 7,
     NAME_LENGTH_FIELD = 14,
@@ -91,29 +92,28 @@ static void the_custom_curve_uses_seven_bands_from_63_hz_to_16_khz(void)
     CHECK_EQUAL(120, curve.bands[6].gain_tenths);
 }
 
-static void the_stock_presets_keep_their_bands(void)
+static void legacy_presets_load_as_custom_or_off(void)
 {
-    EqualizerChoice choice = {.preset = EQUALIZER_PRESET_BASS};
-    EqualizerCurve bass = equalizer_file_curve(&choice);
-    CHECK_EQUAL(2, bass.band_count);
-    CHECK_EQUAL(63, bass.bands[0].frequency_hz);
-    CHECK_EQUAL(50, bass.bands[0].gain_tenths);
-    CHECK_EQUAL(125, bass.bands[1].frequency_hz);
-    CHECK_EQUAL(30, bass.bands[1].gain_tenths);
-    choice.preset = EQUALIZER_PRESET_RETRO;
-    EqualizerCurve retro = equalizer_file_curve(&choice);
-    CHECK_EQUAL(4, retro.band_count);
-    CHECK_EQUAL(10000, retro.bands[3].frequency_hz);
-    CHECK_EQUAL(-60, retro.bands[3].gain_tenths);
-    choice.preset = EQUALIZER_PRESET_JAZZ;
-    CHECK_EQUAL(5, equalizer_file_curve(&choice).band_count);
+    EqualizerChoice choice = custom_choice();
+    uint8_t bytes[EQUALIZER_FILE_SIZE];
+    equalizer_file_encode(&choice, bytes);
+    bytes[VERSION_FIELD] = 2;
+    bytes[PRESET_FIELD] = 2;
+    rewrite_checksum(bytes);
+    EqualizerChoice loaded = equalizer_file_defaults();
+    CHECK(equalizer_file_decode(bytes, sizeof bytes, &loaded));
+    CHECK_EQUAL(EQUALIZER_PRESET_OFF, loaded.preset);
+    bytes[PRESET_FIELD] = 7;
+    rewrite_checksum(bytes);
+    CHECK(equalizer_file_decode(bytes, sizeof bytes, &loaded));
+    CHECK_EQUAL(EQUALIZER_PRESET_CUSTOM, loaded.preset);
 }
 
 static void a_version_one_file_still_loads(void)
 {
     uint8_t bytes[20] = {'E', 'M', 'E', 'Q'};
     bytes[4] = 1;
-    bytes[6] = EQUALIZER_PRESET_CUSTOM;
+    bytes[6] = 7;
     bytes[GAINS_FIELD] = 0;
     bytes[GAINS_FIELD + 6] = 7;
     uint32_t checksum = hash_update(HASH_START, bytes, 16);
@@ -136,7 +136,7 @@ int main(void)
         TEST_CASE(a_corrupted_or_short_file_is_rejected),
         TEST_CASE(out_of_range_values_are_rejected),
         TEST_CASE(the_custom_curve_uses_seven_bands_from_63_hz_to_16_khz),
-        TEST_CASE(the_stock_presets_keep_their_bands),
+        TEST_CASE(legacy_presets_load_as_custom_or_off),
         TEST_CASE(a_version_one_file_still_loads),
     };
     return test_run_all(cases, TEST_CASE_COUNT(cases));

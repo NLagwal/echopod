@@ -7,7 +7,6 @@
 #include "engine/hidden_store.h"
 #include "engine/player.h"
 #include "engine/settings_store.h"
-#include "screens/bluetooth_screen.h"
 #include "screens/date_time_screen.h"
 #include "screens/equalizer_screen.h"
 #include "screens/folders_screen.h"
@@ -31,7 +30,7 @@ enum {
     BUTTON_ROW_COUNT = PLAYBACK_BUTTON_COUNT + 1,
     BUTTON_LABEL_BYTES = 24,
     ABOUT_ITEM_COUNT = 5,
-    SETTINGS_TOP_COUNT = 5 + SETTINGS_GROUP_COUNT,
+    SETTINGS_TOP_COUNT = 4 + SETTINGS_GROUP_COUNT,
     SETTINGS_GROUP_ROWS_MAX = 12,
     SETTINGS_LIST_ROWS_MAX = SETTINGS_MUSIC_MENU_ROWS
 };
@@ -42,7 +41,6 @@ typedef struct SettingsContext {
     PowerPolicy *power;
     Toast *toast;
     bool *rescan_requested;
-    BluetoothScreen *bluetooth;
     EqualizerScreen *equalizer;
     DateTimeScreen *date_time;
     FoldersScreen *folders;
@@ -53,11 +51,11 @@ typedef struct SettingChoice {
     StringId title;
     const StringId *options;
     const char *const *plain_options;
-    int option_count;
+    uint8_t option_count;
+    uint8_t slot;
     int (*current)(const void *context);
     void (*choose)(void *context, int index);
     const char *(*describe)(int current);
-    uint8_t slot;
 } SettingChoice;
 
 typedef struct SettingsScreens SettingsScreens;

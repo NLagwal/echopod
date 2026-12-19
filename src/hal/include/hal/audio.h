@@ -32,11 +32,6 @@ typedef enum HalReplayGain {
     HAL_REPLAY_GAIN_ALBUM
 } HalReplayGain;
 
-typedef enum HalAudioBluetoothLevel {
-    HAL_AUDIO_BLUETOOTH_STANDARD,
-    HAL_AUDIO_BLUETOOTH_LOUDER
-} HalAudioBluetoothLevel;
-
 typedef enum HalAudioJack {
     HAL_AUDIO_JACK_NONE,
     HAL_AUDIO_JACK_SINGLE_ENDED,
@@ -141,7 +136,6 @@ void hal_audio_set_gain(HalAudioGain gain);
 void hal_audio_set_filter(uint8_t filter);
 void hal_audio_set_balance(uint8_t balance);
 void hal_audio_set_output(HalAudioOutput output);
-void hal_audio_set_bluetooth_level(HalAudioBluetoothLevel level);
 void hal_audio_set_replay_gain_mode(HalReplayGain mode);
 void hal_audio_set_replay_gain(int8_t track_half_db, int8_t album_half_db, bool album_known);
 void hal_audio_set_equalizer(const EqualizerCurve *curve);

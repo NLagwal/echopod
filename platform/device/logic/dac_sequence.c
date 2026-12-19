@@ -33,7 +33,6 @@ typedef struct Write {
 enum {
     TOP_VOLUME_VALUE = 0x7A,
     BALANCED_TOP_VOLUME_VALUE = 0x7D,
-    BLUETOOTH_TOP_VOLUME_VALUE = 0x87,
     SINGLE_ENDED_FLOOR_VOLUME_VALUE = 0xB3,
     BALANCED_FLOOR_VOLUME_VALUE = 0xC8,
     LOW_END_STEPS = 3,
@@ -318,10 +317,7 @@ static uint32_t curve_top(DacCurve curve)
     switch (curve) {
     case DAC_CURVE_BALANCED:
         return BALANCED_TOP_VOLUME_VALUE;
-    case DAC_CURVE_BLUETOOTH:
-        return BLUETOOTH_TOP_VOLUME_VALUE;
     case DAC_CURVE_SINGLE_ENDED:
-    case DAC_CURVE_BLUETOOTH_LOUD:
         break;
     }
     return TOP_VOLUME_VALUE;
@@ -334,9 +330,6 @@ static uint32_t curve_floor(DacCurve curve)
         return BALANCED_FLOOR_VOLUME_VALUE;
     case DAC_CURVE_SINGLE_ENDED:
         return SINGLE_ENDED_FLOOR_VOLUME_VALUE;
-    case DAC_CURVE_BLUETOOTH:
-    case DAC_CURVE_BLUETOOTH_LOUD:
-        break;
     }
     return 0;
 }

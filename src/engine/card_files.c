@@ -4,7 +4,6 @@
 #include <stdint.h>
 
 #include "app/update_record.h"
-#include "engine/bluetooth_store.h"
 #include "engine/cover_cache.h"
 #include "engine/equalizer_store.h"
 #include "engine/favorites_store.h"
@@ -43,7 +42,6 @@ static const CardFile CARD_FILES[] = {
     {SPOKEN_STORE_PATH, SMALL_FILE_BYTES},
     {LIBRARY_SCRATCH_PATH, SCRATCH_FILE_BYTES},
     {RESCAN_TIMES_PATH, SMALL_FILE_BYTES},
-    {BLUETOOTH_STORE_PATH, SMALL_FILE_BYTES},
     {EQUALIZER_STORE_PATH, SMALL_FILE_BYTES},
     {LISTEN_HISTORY_PATH, HISTORY_FILE_BYTES},
     {UPDATE_RECORD_PATH, SMALL_FILE_BYTES},

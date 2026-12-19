@@ -13,12 +13,6 @@ typedef enum StatusPlayback {
     STATUS_PLAYBACK_PAUSED
 } StatusPlayback;
 
-typedef enum StatusBluetooth {
-    STATUS_BLUETOOTH_OFF,
-    STATUS_BLUETOOTH_ON,
-    STATUS_BLUETOOTH_CONNECTED
-} StatusBluetooth;
-
 typedef enum StatusRepeat {
     STATUS_REPEAT_OFF,
     STATUS_REPEAT_ONE,
@@ -32,7 +26,6 @@ enum {
 
 typedef struct StatusBarState {
     StatusPlayback playback;
-    StatusBluetooth bluetooth;
     bool play_modes;
     bool shuffle;
     StatusRepeat repeat;
@@ -44,7 +37,6 @@ typedef struct StatusBarState {
 } StatusBarState;
 
 Rect status_bar_playback_area(const Theme *theme);
-Rect status_bar_bluetooth_area(const Theme *theme);
 Rect status_bar_shuffle_area(const Theme *theme);
 Rect status_bar_repeat_area(const Theme *theme);
 Rect status_bar_repeat_icon_area(const Theme *theme, StatusBarState state);

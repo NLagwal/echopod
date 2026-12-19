@@ -172,9 +172,9 @@ static void the_clock_sits_after_the_left_icons_inside_the_inset(void)
     theme.metrics.header_inset = CLOCK_INSET;
     StatusBarState state = {.playback = STATUS_PLAYBACK_PLAYING, .clock = "12:34"};
     Rect clock = status_bar_clock_area(&theme, state);
-    Rect bluetooth = status_bar_bluetooth_area(&theme);
+    Rect playback = status_bar_playback_area(&theme);
     CHECK(clock.width > 0);
-    CHECK(clock.x > bluetooth.x + bluetooth.width);
+    CHECK(clock.x > playback.x + playback.width);
     CHECK(clock.x + clock.width <= theme.metrics.header_inset);
     Canvas canvas = draw_status(&theme, state);
     CHECK(!ui_test_area_has_only(&canvas, clock, theme.colors->header_background));
@@ -203,11 +203,11 @@ static void with_a_status_band_the_clock_is_centered_between_the_icons_and_the_b
     state.clock = "12:34";
     Rect clock = status_bar_clock_area(&theme, state);
     Rect battery = status_bar_battery_area(&theme);
-    Rect bluetooth = status_bar_bluetooth_area(&theme);
+    Rect playback = status_bar_playback_area(&theme);
     CHECK(clock.width > 0);
-    CHECK(clock.x > bluetooth.x + bluetooth.width);
+    CHECK(clock.x > playback.x + playback.width);
     CHECK(clock.x + clock.width < battery.x);
-    CHECK(clock.x - (bluetooth.x + bluetooth.width) >= battery.x - (clock.x + clock.width) - 2);
+    CHECK(clock.x - (playback.x + playback.width) >= battery.x - (clock.x + clock.width) - 2);
     state.hide_percent = false;
     CHECK(rect_is_empty(status_bar_clock_area(&theme, state)));
 }
@@ -229,11 +229,11 @@ static void a_clock_too_wide_to_center_sits_after_the_left_icons(void)
     state.hide_percent = true;
     state.clock = "AAA";
     Rect clock = status_bar_clock_area(&theme, state);
-    Rect bluetooth = status_bar_bluetooth_area(&theme);
+    Rect playback = status_bar_playback_area(&theme);
     CHECK_EQUAL(12, clock.width);
-    CHECK_EQUAL(bluetooth.x + bluetooth.width + 1, clock.x);
+    CHECK_EQUAL(playback.x + playback.width + 1, clock.x);
     CHECK(clock.x + clock.width < status_bar_battery_area(&theme).x);
-    state.clock = "AAAA";
+    state.clock = "AAAAAAAA";
     CHECK(rect_is_empty(status_bar_clock_area(&theme, state)));
 }
 
@@ -386,16 +386,16 @@ static StatusBarState with_modes(bool shuffle, StatusRepeat repeat)
                             .repeat = repeat};
 }
 
-static void the_mode_icons_follow_the_bluetooth_icon_in_order(void)
+static void the_mode_icons_follow_the_playback_icon_in_order(void)
 {
     Theme theme = modes_theme();
-    Rect bluetooth = status_bar_bluetooth_area(&theme);
+    Rect playback = status_bar_playback_area(&theme);
     Rect shuffle = status_bar_shuffle_area(&theme);
     Rect repeat = status_bar_repeat_area(&theme);
-    CHECK(shuffle.x >= bluetooth.x + bluetooth.width);
+    CHECK(shuffle.x >= playback.x + playback.width);
     CHECK(repeat.x >= shuffle.x + shuffle.width);
-    CHECK_EQUAL(bluetooth.y, shuffle.y);
-    CHECK_EQUAL(bluetooth.y, repeat.y);
+    CHECK_EQUAL(playback.y, shuffle.y);
+    CHECK_EQUAL(playback.y, repeat.y);
 }
 
 static void a_mode_that_is_on_is_drawn_and_one_that_is_off_is_not(void)
@@ -501,7 +501,7 @@ int main(void)
         TEST_CASE(a_charging_battery_is_drawn_in_the_success_color),
         TEST_CASE(a_charging_battery_has_a_bolt_beside_it),
         TEST_CASE(the_percentage_moves_left_of_the_bolt_while_charging),
-        TEST_CASE(the_mode_icons_follow_the_bluetooth_icon_in_order),
+        TEST_CASE(the_mode_icons_follow_the_playback_icon_in_order),
         TEST_CASE(a_mode_that_is_on_is_drawn_and_one_that_is_off_is_not),
         TEST_CASE(repeat_moves_up_to_the_shuffle_slot_when_shuffle_is_off),
         TEST_CASE(repeating_one_song_looks_different_from_repeating_all),

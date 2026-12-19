@@ -53,12 +53,6 @@ static const HintLines BYPASS_LINES = {STR_SETTINGS_EQ_BYPASS_LINE_1,
                                        STR_SETTINGS_EQ_BYPASS_LINE_2};
 
 static const StringId PRESET_NAMES[EQUALIZER_PRESET_FILE] = {STR_OFF,
-                                                             STR_SETTINGS_EQ_RETRO,
-                                                             STR_SETTINGS_EQ_BASS,
-                                                             STR_SETTINGS_EQ_HEAVY,
-                                                             STR_SETTINGS_EQ_POP,
-                                                             STR_SETTINGS_EQ_JAZZ,
-                                                             STR_SETTINGS_EQ_UNIQUE,
                                                              STR_SETTINGS_EQ_CUSTOM};
 static const char *const BAND_LABELS[EQUALIZER_CUSTOM_BANDS] = {"63",   "160",  "400", "1k",
                                                                 "2.5k", "6.3k", "16k"};

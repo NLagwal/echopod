@@ -6,6 +6,7 @@
 #include "core/format.h"
 #include "core/i18n.h"
 #include "core/string_builder.h"
+#include "hal/clock.h"
 #include "hal/storage.h"
 #include "playback/resume_state.h"
 #include "playback/spoken.h"
@@ -16,6 +17,38 @@ const char PLAYER_UP_NEXT_PATH[] = "/.echo/upnext.bin";
 static uint32_t current_position(const Player *player)
 {
     return player->loaded ? hal_audio_status().position_ms : player->paused_position_ms;
+}
+enum {
+    REWIND_NONE,
+    REWIND_TIMED,
+    REWIND_COLD
+};
+static const uint16_t REWIND_TENTHS[4] = {100, 600, 6000, 36000};
+static const uint16_t REWIND_MS[4] = {0, 3000, 10000, 20000};
+static uint32_t rewind_due(const Player *player)
+{
+    if (!player->rewind_on_resume) {
+        return 0;
+    }
+    uint32_t ms = 20000;
+    if (player->rewind_pause == REWIND_TIMED) {
+        uint32_t tenths = (hal_clock_milliseconds() - player->paused_at_ms) / 100;
+        if (tenths <= REWIND_TENTHS[0]) {
+            return 0;
+        }
+        for (int index = 1; index < 4; index++) {
+            if (tenths < REWIND_TENTHS[index]) {
+                ms = REWIND_MS[index - 1] +
+                     (tenths - REWIND_TENTHS[index - 1]) *
+                         (uint32_t)(REWIND_MS[index] - REWIND_MS[index - 1]) /
+                         (uint32_t)(REWIND_TENTHS[index] - REWIND_TENTHS[index - 1]);
+                break;
+            }
+        }
+    } else if (player->rewind_pause != REWIND_COLD) {
+        return 0;
+    }
+    return player->spoken ? ms + ms / 2 : ms;
 }
 
 static void save_later(Player *player)
@@ -48,6 +81,7 @@ static void become_idle(Player *player)
     player->loaded = false;
     player->has_next = false;
     player->paused_position_ms = 0;
+    player->rewind_pause = REWIND_NONE;
 }
 
 static void save_up_next(const Player *player)
@@ -160,6 +194,7 @@ static bool start_current(Player *player, uint32_t start_ms)
 {
     char path[PLAYER_PATH_CAPACITY];
     uint16_t track = 0;
+    player->rewind_pause = REWIND_NONE;
     if (!current_track(player, &track) || !track_path(player, track, path, sizeof path)) {
         become_idle(player);
         return false;
@@ -193,6 +228,7 @@ static bool start_current(Player *player, uint32_t start_ms)
 
 static void restart_track(Player *player)
 {
+    player->rewind_pause = REWIND_NONE;
     if (player->loaded) {
         hal_audio_seek(0);
     } else {
@@ -276,6 +312,9 @@ void player_init(Player *player, const Library *library)
     player->refusal_count = 0;
     player->refusal = (HalAudioRefusal){.problem = HAL_AUDIO_PROBLEM_NONE};
     player->spoken = false;
+    player->rewind_pause = REWIND_NONE;
+    player->rewind_on_resume = true;
+    player->paused_at_ms = 0;
     player->resume = (PlayerResume){.position_for = NULL, .context = NULL};
     become_idle(player);
     hal_audio_set_volume(player->volume);
@@ -322,16 +361,26 @@ void player_toggle_pause(Player *player)
     case PLAYER_PLAYING:
         hal_audio_pause();
         player->state = PLAYER_PAUSED;
+        player->rewind_pause = REWIND_TIMED;
+        player->paused_at_ms = hal_clock_milliseconds();
         save_later(player);
         return;
-    case PLAYER_PAUSED:
+    case PLAYER_PAUSED: {
+        uint32_t position = current_position(player);
+        uint32_t back = rewind_due(player);
+        uint32_t target = position > back ? position - back : 0;
+        player->rewind_pause = REWIND_NONE;
         if (player->loaded) {
+            if (target != position) {
+                hal_audio_seek(target);
+            }
             hal_audio_resume();
             player->state = PLAYER_PLAYING;
             return;
         }
-        start_current(player, player->paused_position_ms);
+        start_current(player, target);
         return;
+    }
     case PLAYER_IDLE:
         if (player->has_track) {
             start_current(player, 0);
@@ -390,6 +439,7 @@ void player_skip(Player *player, int direction)
 
 void player_seek(Player *player, uint32_t position_ms)
 {
+    player->rewind_pause = REWIND_NONE;
     if (!player->has_track) {
         return;
     }
@@ -699,6 +749,7 @@ ECHO_STARTUP_CODE bool player_restore(Player *player)
     player->shuffle = state.plan.shuffle;
     player->state = PLAYER_PAUSED;
     player->paused_position_ms = state.position_ms;
+    player->rewind_pause = REWIND_COLD;
     note_spoken(player, player->track);
     player_change_volume(player, (int)state.volume - (int)player->volume);
     return true;

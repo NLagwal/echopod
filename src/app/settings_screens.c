@@ -100,8 +100,6 @@ ECHO_RESIDENT static const StringId COVER_ORDER_OPTIONS[2] = {STR_SETTINGS_BY_AL
                                                               STR_SETTINGS_BY_ALBUM_TITLE};
 ECHO_RESIDENT static const StringId ARTIST_VIEW_OPTIONS[2] = {STR_SETTINGS_LIST,
                                                               STR_MENU_COVER_FLOW};
-ECHO_RESIDENT static const StringId BLUETOOTH_LEVEL_OPTIONS[2] = {STR_SETTINGS_STANDARD,
-                                                                  STR_SETTINGS_LOUDER};
 ECHO_RESIDENT static const StringId COVER_COUNT_OPTIONS[2] = {STR_SETTINGS_FIVE_COVERS,
                                                               STR_SETTINGS_THREE_COVERS};
 ECHO_RESIDENT static const StringId ANIMATION_OPTIONS[ANIMATION_SPEED_COUNT] = {
@@ -255,17 +253,6 @@ static void choose_gain(void *context, int index)
     apply_and_save(context);
 }
 
-static int current_bluetooth_level(const void *context)
-{
-    return settings_of(context)->options[OPTION_BLUETOOTH_LEVEL];
-}
-
-static void choose_bluetooth_level(void *context, int index)
-{
-    editable_settings(context)->options[OPTION_BLUETOOTH_LEVEL] = (uint8_t)index;
-    apply_and_save(context);
-}
-
 static int current_filter(const void *context)
 {
     return settings_of(context)->filter;
@@ -370,7 +357,7 @@ static void choose_slot(void *context, int index)
 }
 
 #define OPTION_CHOICE(title, options, option)                                                      \
-    {title, options, NULL, (int)(sizeof options / sizeof options[0]), NULL, NULL, NULL, option + 1}
+    {title, options, NULL, (uint8_t)(sizeof options / sizeof options[0]), (uint8_t)(option + 1), NULL, NULL, NULL}
 static int current_safe_volume(const void *context)
 {
     const Settings *settings = settings_of(context);
@@ -394,35 +381,47 @@ static const char *describe_safe_volume(int current)
 {
     return current == 0 ? i18n_text(STR_OFF) : SAFE_VOLUME_LEVELS[current];
 }
+static int current_rewind(const void *context)
+{
+    return settings_of(context)->rewind_on_resume ? 1 : 0;
+}
+static void choose_rewind(void *context, int index)
+{
+    SettingsContext *settings = context;
+    bool on = index != 0;
+    settings->store->settings.rewind_on_resume = on;
+    settings->player->rewind_on_resume = on;
+    save(settings);
+}
 
 ECHO_RESIDENT static const SettingChoice CHOICES[SETTINGS_CHOICE_COUNT] = {
-    {STR_SETTINGS_SHUFFLE, SHUFFLE_OPTIONS, NULL, SHUFFLE_MODE_COUNT, current_shuffle,
-     choose_shuffle, NULL, 0},
-    {STR_SETTINGS_REPEAT, REPEAT_OPTIONS, NULL, REPEAT_MODE_COUNT, current_repeat, choose_repeat,
-     NULL, 0},
-    {STR_SETTINGS_SLEEP_TIMER, SLEEP_OPTIONS, NULL, SLEEP_TIMER_OPTION_COUNT, current_sleep,
-     choose_sleep, NULL, 0},
-    {STR_SETTINGS_AUTO_OFF, AUTO_OFF_OPTIONS, NULL, AUTO_OFF_OPTION_COUNT, current_auto_off,
-     choose_auto_off, NULL, 0},
-    {STR_SETTINGS_SCREEN_TIMEOUT, TIMEOUT_OPTIONS, NULL, SCREEN_TIMEOUT_OPTION_COUNT,
-     current_timeout, choose_timeout, NULL, 0},
-    {STR_SETTINGS_BRIGHTNESS, NULL, BRIGHTNESS_OPTIONS, BRIGHTNESS_LEVEL_COUNT, current_brightness,
-     choose_brightness, NULL, 0},
-    {STR_SETTINGS_ORIENTATION, ORIENTATION_OPTIONS, NULL, ORIENTATION_COUNT, current_orientation,
-     choose_orientation, NULL, 0},
-    {STR_SETTINGS_GAIN, GAIN_OPTIONS, NULL, GAIN_LEVEL_COUNT, current_gain, choose_gain, NULL, 0},
-    {STR_SETTINGS_FILTER, NULL, FILTER_OPTIONS, DAC_FILTER_COUNT, current_filter, choose_filter,
-     NULL, 0},
-    {STR_SETTINGS_BALANCE, NULL, BALANCE_OPTIONS, SETTINGS_BALANCE_STEPS, current_balance,
-     choose_balance, NULL, 0},
-    {STR_SETTINGS_OUTPUT, OUTPUT_OPTIONS, NULL, OUTPUT_JACK_COUNT, current_output, choose_output,
-     describe_output, 0},
-    {STR_SETTINGS_START_SCREEN, START_OPTIONS, NULL, START_SCREEN_COUNT, current_start,
-     choose_start, NULL, 0},
-    {STR_SETTINGS_USB_MODE, USB_MODE_OPTIONS, NULL, USB_MODE_COUNT, current_usb_mode,
-     choose_usb_mode, NULL, 0},
-    {STR_LANGUAGE_TITLE, LANGUAGE_OPTIONS, NULL, LANGUAGE_COUNT, current_language, choose_language,
-     NULL, 0},
+    {STR_SETTINGS_SHUFFLE, SHUFFLE_OPTIONS, NULL, SHUFFLE_MODE_COUNT, 0, current_shuffle,
+     choose_shuffle, NULL},
+    {STR_SETTINGS_REPEAT, REPEAT_OPTIONS, NULL, REPEAT_MODE_COUNT, 0, current_repeat,
+     choose_repeat, NULL},
+    {STR_SETTINGS_SLEEP_TIMER, SLEEP_OPTIONS, NULL, SLEEP_TIMER_OPTION_COUNT, 0, current_sleep,
+     choose_sleep, NULL},
+    {STR_SETTINGS_AUTO_OFF, AUTO_OFF_OPTIONS, NULL, AUTO_OFF_OPTION_COUNT, 0, current_auto_off,
+     choose_auto_off, NULL},
+    {STR_SETTINGS_SCREEN_TIMEOUT, TIMEOUT_OPTIONS, NULL, SCREEN_TIMEOUT_OPTION_COUNT, 0,
+     current_timeout, choose_timeout, NULL},
+    {STR_SETTINGS_BRIGHTNESS, NULL, BRIGHTNESS_OPTIONS, BRIGHTNESS_LEVEL_COUNT, 0,
+     current_brightness, choose_brightness, NULL},
+    {STR_SETTINGS_ORIENTATION, ORIENTATION_OPTIONS, NULL, ORIENTATION_COUNT, 0,
+     current_orientation, choose_orientation, NULL},
+    {STR_SETTINGS_GAIN, GAIN_OPTIONS, NULL, GAIN_LEVEL_COUNT, 0, current_gain, choose_gain, NULL},
+    {STR_SETTINGS_FILTER, NULL, FILTER_OPTIONS, DAC_FILTER_COUNT, 0, current_filter,
+     choose_filter, NULL},
+    {STR_SETTINGS_BALANCE, NULL, BALANCE_OPTIONS, SETTINGS_BALANCE_STEPS, 0, current_balance,
+     choose_balance, NULL},
+    {STR_SETTINGS_OUTPUT, OUTPUT_OPTIONS, NULL, OUTPUT_JACK_COUNT, 0, current_output,
+     choose_output, describe_output},
+    {STR_SETTINGS_START_SCREEN, START_OPTIONS, NULL, START_SCREEN_COUNT, 0, current_start,
+     choose_start, NULL},
+    {STR_SETTINGS_USB_MODE, USB_MODE_OPTIONS, NULL, USB_MODE_COUNT, 0, current_usb_mode,
+     choose_usb_mode, NULL},
+    {STR_LANGUAGE_TITLE, LANGUAGE_OPTIONS, NULL, LANGUAGE_COUNT, 0, current_language,
+     choose_language, NULL},
     OPTION_CHOICE(STR_SETTINGS_ACCENT, ACCENT_OPTIONS, OPTION_ACCENT),
     OPTION_CHOICE(STR_SETTINGS_HIGHLIGHT, HIGHLIGHT_OPTIONS, OPTION_HIGHLIGHT),
     OPTION_CHOICE(STR_SETTINGS_BATTERY_PERCENT, SHOWN_OPTIONS, OPTION_BATTERY),
@@ -432,8 +431,6 @@ ECHO_RESIDENT static const SettingChoice CHOICES[SETTINGS_CHOICE_COUNT] = {
     OPTION_CHOICE(STR_SETTINGS_COVER_ORDER, COVER_ORDER_OPTIONS, OPTION_COVER_ORDER),
     OPTION_CHOICE(STR_SETTINGS_ARTIST_VIEW, ARTIST_VIEW_OPTIONS, OPTION_ARTIST_VIEW),
     OPTION_CHOICE(STR_SETTINGS_LISTEN_HISTORY, SHOWN_OPTIONS, OPTION_LISTEN_HISTORY),
-    {STR_SETTINGS_BLUETOOTH_LEVEL, BLUETOOTH_LEVEL_OPTIONS, NULL, 2, current_bluetooth_level,
-     choose_bluetooth_level, NULL, 0},
     OPTION_CHOICE(STR_SETTINGS_USB_PROMPT, SHOWN_OPTIONS, OPTION_USB_PROMPT),
     OPTION_CHOICE(STR_MENU_COVER_FLOW, COVER_COUNT_OPTIONS, OPTION_COVER_FLOW_COVERS),
     OPTION_CHOICE(STR_SETTINGS_ANIMATIONS, ANIMATION_OPTIONS, OPTION_ANIMATION_SPEED),
@@ -445,9 +442,11 @@ ECHO_RESIDENT static const SettingChoice CHOICES[SETTINGS_CHOICE_COUNT] = {
     OPTION_CHOICE(STR_SETTINGS_POWER_ON, POWER_ON_OPTIONS, OPTION_POWER_ON),
     OPTION_CHOICE(STR_SETTINGS_REPLAY_GAIN, REPLAY_GAIN_OPTIONS, OPTION_REPLAY_GAIN),
     OPTION_CHOICE(STR_SETTINGS_PLAY_MODE_ICONS, SWITCH_OPTIONS, OPTION_PLAY_MODE_ICONS),
-    {STR_SETTINGS_SAFE_START_VOLUME, NULL, NULL, SAFE_VOLUME_OPTION_COUNT, current_safe_volume,
-     choose_safe_volume, describe_safe_volume, 0},
-    {STR_SETTINGS_BACKUP, BACKUP_OPTIONS, NULL, 2, no_mark, backup_choose, NULL, 0},
+    {STR_REWIND_ON_RESUME, SWITCH_OPTIONS, NULL, 2, 0, current_rewind, choose_rewind, NULL},
+    {STR_SETTINGS_SAFE_START_VOLUME, NULL, NULL, SAFE_VOLUME_OPTION_COUNT, 0,
+     current_safe_volume, choose_safe_volume, describe_safe_volume},
+    {STR_SETTINGS_BACKUP, BACKUP_OPTIONS, NULL, 2, 0, no_mark, backup_choose, NULL},
+
 };
 
 static int current_theme(const void *context)
@@ -759,7 +758,6 @@ enum {
     CHOICE_COVER_ORDER,
     CHOICE_ARTIST_VIEW,
     CHOICE_HISTORY,
-    CHOICE_BLUETOOTH_LEVEL,
     CHOICE_USB_PROMPT,
     CHOICE_COVERS,
     CHOICE_ANIMATIONS,
@@ -771,10 +769,10 @@ enum {
     CHOICE_POWER_ON,
     CHOICE_REPLAY_GAIN,
     CHOICE_PLAY_MODE_ICONS,
+    CHOICE_REWIND,
     CHOICE_SAFE_VOLUME,
     CHOICE_BACKUP,
-    ROW_BLUETOOTH = SETTINGS_CHOICE_COUNT,
-    ROW_EQUALIZER,
+    ROW_EQUALIZER = SETTINGS_CHOICE_COUNT,
     ROW_DATE_TIME,
     ROW_FOLDERS,
     ROW_RESCAN,
@@ -960,8 +958,7 @@ static ScreenAction open_hidden_songs(void *context)
     };
     return screen_action_push(choice_screen_init(&screens->hidden.picker, config));
 }
-static const SettingsLink LINKS[ROW_HOME_MENU - ROW_BLUETOOTH] = {
-    {STR_BT_TITLE, bluetooth_screen_open, bluetooth_screen_summary},
+static const SettingsLink LINKS[ROW_HOME_MENU - ROW_EQUALIZER] = {
     {STR_SETTINGS_EQUALIZER, equalizer_screen_open, equalizer_screen_summary},
     {STR_SETTINGS_DATE_TIME, date_time_screen_open, date_time_screen_summary},
     {STR_SETTINGS_MUSIC_FOLDERS, folders_screen_open, folders_screen_summary},
@@ -973,7 +970,6 @@ static const SettingsLink LINKS[ROW_HOME_MENU - ROW_BLUETOOTH] = {
 
 ECHO_RESIDENT static const uint8_t ROWS[] = {CHOICE_SHUFFLE,
                                              CHOICE_REPEAT,
-                                             ROW_BLUETOOTH,
                                              ROW_EQUALIZER,
                                              CHOICE_SLEEP,
                                              ROW_GROUP,
@@ -985,8 +981,8 @@ ECHO_RESIDENT static const uint8_t ROWS[] = {CHOICE_SHUFFLE,
                                              CHOICE_OUTPUT,
                                              CHOICE_FILTER,
                                              CHOICE_BALANCE,
-                                             CHOICE_BLUETOOTH_LEVEL,
                                              CHOICE_REPLAY_GAIN,
+                                             CHOICE_REWIND,
                                              CHOICE_SAFE_VOLUME,
                                              CHOICE_THEME,
                                              CHOICE_ACCENT,
@@ -1090,18 +1086,17 @@ static MenuItem row_item(SettingsScreens *screens, int row)
                           .opens = true};
     }
     SettingsContext *settings = &screens->context;
-    void *contexts[] = {settings->bluetooth,
-                        settings->equalizer,
+    void *contexts[] = {settings->equalizer,
                         settings->date_time,
                         settings->folders,
                         settings,
                         screens,
                         screens,
                         screens};
-    const SettingsLink *link = &LINKS[row - ROW_BLUETOOTH];
+    const SettingsLink *link = &LINKS[row - ROW_EQUALIZER];
     return (MenuItem){.label = i18n_text(link->label),
                       .select = link->select,
-                      .context = contexts[row - ROW_BLUETOOTH],
+                      .context = contexts[row - ROW_EQUALIZER],
                       .value = link->value,
                       .opens = link->label != STR_SETTINGS_RESCAN};
 }

@@ -85,6 +85,9 @@ typedef struct Player {
     uint32_t mark_b_ms;
     uint32_t mark_token;
     uint8_t mark_state;
+    uint32_t paused_at_ms;
+    uint8_t rewind_pause;
+    bool rewind_on_resume;
 } Player;
 
 extern const char PLAYER_RESUME_PATH[];

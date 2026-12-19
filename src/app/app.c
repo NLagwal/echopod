@@ -5,7 +5,6 @@
 
 #include "app_internal.h"
 #include "app_screens.h"
-#include "bluetooth_link.h"
 #include "core/deadline.h"
 #include "core/draw_profile.h"
 #include "core/i18n.h"
@@ -31,7 +30,6 @@
 #include "gfx/frame_diff.h"
 #include "gfx/strip_renderer.h"
 #include "hal/audio.h"
-#include "hal/bluetooth.h"
 #include "hal/clock.h"
 #include "hal/display.h"
 #include "hal/input.h"
@@ -162,7 +160,6 @@ typedef struct AppState {
     uint32_t idle_render_ms;
     const char *goodbye_text;
     Toast toast;
-    BluetoothLink bluetooth;
     uint32_t shown_refusals;
     StatusBarState status_bar;
     AppScreens screens;
@@ -479,7 +476,6 @@ static void start_charging(uint32_t now_ms)
         player_toggle_pause(&app.player);
     }
     player_release_output(&app.player);
-    bluetooth_link_sleep(&app.bluetooth);
     app.charging = true;
     app.charge_battery = hal_power_battery();
     light_charge_screen(now_ms);
@@ -488,7 +484,6 @@ static void start_charging(uint32_t now_ms)
 static void stop_charging(uint32_t now_ms)
 {
     app.charging = false;
-    bluetooth_link_start(&app.bluetooth, &app.toast, now_ms);
     power_policy_wake(&app.power, now_ms);
     if (!app.display_on) {
         set_display(true);
@@ -943,7 +938,6 @@ static void write_to_display(void *context, Rect area, const Color *pixels)
     Rect changed;
     uint32_t audio_started_us = hal_clock_microseconds();
     hal_audio_service();
-    hal_bluetooth_service();
     uint32_t hash_started_us = hal_clock_microseconds();
     draw_profile_add(DRAW_PART_AUDIO, hash_started_us - audio_started_us);
     bool any_changed = frame_diff_changed(&app.frame_diff, area, pixels, &changed);
@@ -976,14 +970,6 @@ static StatusPlayback playback_of(PlayerState state)
     return STATUS_PLAYBACK_NONE;
 }
 
-static StatusBluetooth bluetooth_of(const BluetoothLink *link)
-{
-    if (!link->saved.enabled || link->dozing) {
-        return STATUS_BLUETOOTH_OFF;
-    }
-    return link->connected ? STATUS_BLUETOOTH_CONNECTED : STATUS_BLUETOOTH_ON;
-}
-
 static const char *status_clock_text(void)
 {
     static char text[WALL_CLOCK_TIME_CAPACITY];
@@ -1009,7 +995,6 @@ static StatusBarState current_status_bar(void)
     PlayerStatus status = player_status(&app.player);
     return (StatusBarState){
         .playback = playback_of(status.state),
-        .bluetooth = bluetooth_of(&app.bluetooth),
         .play_modes = app.settings.settings.options[OPTION_PLAY_MODE_ICONS] == PLAY_MODE_ICONS_ON,
         .shuffle = status.shuffle != SHUFFLE_OFF,
         .repeat = repeat_of(status.repeat),
@@ -1148,7 +1133,6 @@ static void start_screens(uint32_t now_ms)
         .toast = &app.toast,
         .covers = &app.covers,
         .rescan_requested = &app.rescan_requested,
-        .bluetooth = &app.bluetooth,
         .equalizer = &app.equalizer,
         .clock = &app.clock,
     };
@@ -1220,7 +1204,6 @@ ECHO_STARTUP_CODE static void start_up(void)
     equalizer_store_load(&app.equalizer);
     start_playback();
     start_hardware(now_ms);
-    bluetooth_link_start(&app.bluetooth, &app.toast, now_ms);
     start_screens(now_ms);
     report_card_files(files, now_ms);
     if (hal_power_take_usb_start()) {
@@ -1486,7 +1469,6 @@ int app_choice_step(void)
     uint32_t now_ms = hal_clock_milliseconds();
     app.now_ms = now_ms;
     hal_audio_service();
-    hal_bluetooth_service();
     read_input();
     key_tracker_update(&app.keys, now_ms);
     update_button_lock(now_ms);
@@ -1661,7 +1643,6 @@ void app_step(void)
     uint32_t now_ms = hal_clock_milliseconds();
     app.now_ms = now_ms;
     hal_audio_service();
-    hal_bluetooth_service();
     read_input();
     key_tracker_update(&app.keys, now_ms);
     update_button_lock(now_ms);
@@ -1682,7 +1663,6 @@ void app_step(void)
     if (!app.powered_off) {
         clock_store_step(&app.clock, now_ms);
         player_update(&app.player, now_ms);
-        bluetooth_link_step(&app.bluetooth, &app.player, now_ms);
         PlayerStatus status = player_status(&app.player);
         spoken_store_follow(&app.spoken, status, now_ms);
         follow_history(&status, now_ms);
