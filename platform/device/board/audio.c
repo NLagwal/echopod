@@ -144,6 +144,8 @@ static uint32_t rest_position_ms;
 static uint32_t paused_since_ms;
 static uint32_t lead_frames;
 
+static void seek_to(uint32_t position_ms, bool paused, bool choose);
+
 static bool read_file(void *context, uint32_t offset, void *buffer, uint32_t length)
 {
     const TrackFile *track = context;
@@ -653,11 +655,11 @@ static bool core1_restart_for(TrackProbe probe)
 static bool clock_change_at_handover(void)
 {
     uint32_t now = hal_system_clock_mhz();
-    if (clock_for(queued_light) == now) {
+    uint32_t wanted = clock_for(queued_light);
+    if (wanted == now) {
         return false;
     }
-    bool fits_slow = queued_light && !equalizer_on();
-    if (now < AUDIO_CLOCK_MHZ && !fits_slow) {
+    if (now < AUDIO_CLOCK_MHZ && wanted != SLOW_CLOCK_MHZ) {
         return true;
     }
     const char *current = audio_engine_current_path(&engine);
@@ -718,6 +720,11 @@ void hal_audio_allow_slow_clock(bool allowed)
         return;
     }
     slow_allowed = allowed;
+    if (!allowed && engine_ready && transferring && engine.state != AUDIO_ENGINE_STOPPED &&
+        hal_system_clock_mhz() < AUDIO_CLOCK_MHZ) {
+        seek_to(audio_engine_status(&engine).position_ms, engine.state == AUDIO_ENGINE_PAUSED,
+                true);
+    }
     if (deferred || (engine_ready && audio_engine_next_pending(&engine))) {
         follow_queue();
     }
@@ -1049,9 +1056,8 @@ static void rest_when_paused(void)
 
 static void poll_jack(void)
 {
-    bool needed =
-        board_display_lit() || (output_setting == HAL_AUDIO_OUTPUT_AUTO &&
-                                (path_up || board_core1_streaming() || stream_service != NULL));
+    bool needed = board_display_lit() || path_up || board_core1_streaming() ||
+                  stream_service != NULL || (engine_ready && engine.state != AUDIO_ENGINE_STOPPED);
     if (!needed) {
         return;
     }
