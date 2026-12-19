@@ -679,12 +679,17 @@ static void brightness_is_applied_and_saved(void)
 
 static void the_equalizer_opens_from_settings_and_is_applied(void)
 {
+    static const char PRESET[] = "Preamp: -1 dB\n"
+                                 "Filter 1: ON PK Fc 1000 Hz Gain 2 dB Q 1.5\n";
     start_app_with_library();
+    fake_hal_add_directory_entry("/EQ", "Test.txt", false, false);
+    fake_hal_add_file("/EQ/Test.txt", (const uint8_t *)PRESET, (uint32_t)strlen(PRESET));
     CHECK_EQUAL(0, fake_hal_equalizer().band_count);
     open_top_setting(SETTINGS_EQUALIZER_INDEX);
     CHECK(title_is("Equalizer"));
     move_down(1);
-    CHECK_EQUAL(EQUALIZER_CUSTOM_BANDS, fake_hal_equalizer().band_count);
+    CHECK_EQUAL(1, fake_hal_equalizer().band_count);
+    CHECK_EQUAL(1000, fake_hal_equalizer().bands[0].frequency_hz);
     tap(KEY_BACK);
     CHECK(title_is("Settings"));
 }

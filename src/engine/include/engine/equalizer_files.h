@@ -3,7 +3,7 @@
 #include "engine/equalizer_store.h"
 
 enum {
-    EQUALIZER_FILES_MAX = 8
+    EQUALIZER_FILES_MAX = 16
 };
 
 typedef struct EqualizerFileList {

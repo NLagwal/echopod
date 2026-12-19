@@ -174,8 +174,8 @@ bool equalizer_store_save(EqualizerStore *store)
 bool equalizer_store_apply(EqualizerStore *store)
 {
     if (store->choice.preset != EQUALIZER_PRESET_FILE) {
-        EqualizerCurve curve = equalizer_file_curve(&store->choice);
-        hal_audio_set_equalizer(&curve);
+        EqualizerCurve flat = {0};
+        hal_audio_set_equalizer(&flat);
         return true;
     }
     EqualizerCurve curve;

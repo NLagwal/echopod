@@ -2,6 +2,7 @@
 #include "engine/equalizer_files.h"
 #include "fake_hal.h"
 
+#include <stdio.h>
 #include <string.h>
 
 static bool has_name(const EqualizerFileList *list, const char *name)
@@ -32,23 +33,21 @@ static void the_scan_keeps_txt_files_and_drops_other_entries(void)
     CHECK(has_name(&list, "b.TXT"));
 }
 
-static void the_scan_stops_at_eight_files(void)
+static void the_scan_stops_at_the_file_limit(void)
 {
     EqualizerFileList list;
     fake_hal_reset();
-    fake_hal_add_directory_entry("/EQ", "1.txt", false, false);
-    fake_hal_add_directory_entry("/EQ", "2.txt", false, false);
-    fake_hal_add_directory_entry("/EQ", "3.txt", false, false);
-    fake_hal_add_directory_entry("/EQ", "4.txt", false, false);
-    fake_hal_add_directory_entry("/EQ", "5.txt", false, false);
-    fake_hal_add_directory_entry("/EQ", "6.txt", false, false);
-    fake_hal_add_directory_entry("/EQ", "7.txt", false, false);
-    fake_hal_add_directory_entry("/EQ", "8.txt", false, false);
-    fake_hal_add_directory_entry("/EQ", "9.txt", false, false);
+    for (int index = 1; index <= EQUALIZER_FILES_MAX + 1; index++) {
+        char name[16];
+        snprintf(name, sizeof name, "%d.txt", index);
+        fake_hal_add_directory_entry("/EQ", name, false, false);
+    }
     equalizer_files_scan(&list);
     CHECK_EQUAL(EQUALIZER_FILES_MAX, list.count);
     CHECK_EQUAL(EQUALIZER_FILES_MAX, fake_hal_dir_next_count());
-    CHECK(!has_name(&list, "9.txt"));
+    char last[16];
+    snprintf(last, sizeof last, "%d.txt", EQUALIZER_FILES_MAX + 1);
+    CHECK(!has_name(&list, last));
 }
 
 static void the_list_shows_names_without_the_extension(void)
@@ -76,7 +75,7 @@ int main(void)
 {
     static const TestCase cases[] = {
         TEST_CASE(the_scan_keeps_txt_files_and_drops_other_entries),
-        TEST_CASE(the_scan_stops_at_eight_files),
+        TEST_CASE(the_scan_stops_at_the_file_limit),
         TEST_CASE(the_list_shows_names_without_the_extension),
         TEST_CASE(a_missing_folder_lists_nothing),
     };

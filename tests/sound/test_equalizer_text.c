@@ -169,6 +169,50 @@ static void malformed_and_out_of_range_values_are_rejected(void)
     CHECK_EQUAL(EQUALIZER_TEXT_EMPTY, error.problem);
 }
 
+static const char TRUTHEAR_ZERO_BLUE_2[] = "Preamp: -1.6 dB\n"
+                                           "Filter 1: ON PK Fc 31 Hz Gain -4.5 dB Q 1.41\n"
+                                           "Filter 2: ON PK Fc 63 Hz Gain -1.9 dB Q 1.41\n"
+                                           "Filter 3: ON PK Fc 125 Hz Gain -1.3 dB Q 1.41\n"
+                                           "Filter 4: ON PK Fc 250 Hz Gain 1.3 dB Q 1.41\n"
+                                           "Filter 5: ON PK Fc 500 Hz Gain 0.4 dB Q 1.41\n"
+                                           "Filter 6: ON PK Fc 1000 Hz Gain -0.2 dB Q 1.41\n"
+                                           "Filter 7: ON PK Fc 2000 Hz Gain 1.7 dB Q 1.41\n"
+                                           "Filter 8: ON PK Fc 4000 Hz Gain -0.5 dB Q 1.41\n"
+                                           "Filter 9: ON PK Fc 8000 Hz Gain -0.1 dB Q 1.41\n"
+                                           "Filter 10: ON PK Fc 16000 Hz Gain -12.0 dB Q 1.41\n";
+
+static const char FIIO_FF1[] = "Preamp: -13.7 dB\n"
+                               "Filter 1: ON PK Fc 31 Hz Gain 12.0 dB Q 1.41\n"
+                               "Filter 2: ON PK Fc 63 Hz Gain 8.4 dB Q 1.41\n"
+                               "Filter 3: ON PK Fc 125 Hz Gain -2.6 dB Q 1.41\n"
+                               "Filter 4: ON PK Fc 250 Hz Gain -1.5 dB Q 1.41\n"
+                               "Filter 5: ON PK Fc 500 Hz Gain -1.4 dB Q 1.41\n"
+                               "Filter 6: ON PK Fc 1000 Hz Gain 1.6 dB Q 1.41\n"
+                               "Filter 7: ON PK Fc 2000 Hz Gain 1.2 dB Q 1.41\n"
+                               "Filter 8: ON PK Fc 4000 Hz Gain -4.6 dB Q 1.41\n"
+                               "Filter 9: ON PK Fc 8000 Hz Gain 6.0 dB Q 1.41\n"
+                               "Filter 10: ON PK Fc 16000 Hz Gain 4.2 dB Q 1.41\n";
+
+static void the_headphone_presets_parse(void)
+{
+    EqualizerCurve curve;
+    EqualizerTextError error;
+    CHECK(parse(TRUTHEAR_ZERO_BLUE_2, &curve, &error));
+    CHECK_EQUAL(0, error.skipped);
+    CHECK_EQUAL(-16, curve.preamp_tenths);
+    CHECK_EQUAL(EQUALIZER_MAX_BANDS, curve.band_count);
+    CHECK_EQUAL(31, curve.bands[0].frequency_hz);
+    CHECK_EQUAL(-45, curve.bands[0].gain_tenths);
+    CHECK_EQUAL(-120, curve.bands[9].gain_tenths);
+    CHECK(parse(FIIO_FF1, &curve, &error));
+    CHECK_EQUAL(0, error.skipped);
+    CHECK_EQUAL(-137, curve.preamp_tenths);
+    CHECK_EQUAL(EQUALIZER_MAX_BANDS, curve.band_count);
+    CHECK_EQUAL(120, curve.bands[0].gain_tenths);
+    CHECK_EQUAL(84, curve.bands[1].gain_tenths);
+    CHECK_EQUAL(42, curve.bands[9].gain_tenths);
+}
+
 static void eleven_filters_are_too_many(void)
 {
     static const char FILTERS[] = "Filter 1: ON PK Fc 100 Hz Gain 1 dB Q 1\n"
@@ -248,6 +292,7 @@ int main(void)
         TEST_CASE(unsupported_filters_are_skipped_and_counted),
         TEST_CASE(duplicate_fields_and_filters_are_rejected),
         TEST_CASE(malformed_and_out_of_range_values_are_rejected),
+        TEST_CASE(the_headphone_presets_parse),
         TEST_CASE(eleven_filters_are_too_many),
         TEST_CASE(a_long_line_is_rejected),
         TEST_CASE(a_line_of_the_longest_length_is_read_whole_even_after_a_bom),
