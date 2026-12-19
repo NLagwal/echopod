@@ -298,7 +298,7 @@ static void update(void *context, uint32_t now_ms)
 
 static void draw(void *context, Canvas *canvas)
 {
-    const UpNextScreen *up_next = context;
+    UpNextScreen *up_next = context;
     const Theme *theme = up_next->config.theme;
     Rect content = theme_content_area(theme);
     header_draw(canvas, theme, i18n_text(up_next->chapters ? STR_MENU_CHAPTERS : STR_MENU_UP_NEXT));
@@ -311,6 +311,12 @@ static void draw(void *context, Canvas *canvas)
         return;
     }
     list_view_draw(&up_next->list, canvas, content, up_next->now_ms);
+}
+
+static bool take_damage(void *context, Rect *area)
+{
+    UpNextScreen *up_next = context;
+    return list_view_take_damage(&up_next->list, area);
 }
 
 Screen *up_next_screen_init(UpNextScreen *up_next, UpNextConfig config)
@@ -335,6 +341,7 @@ Screen *up_next_screen_init(UpNextScreen *up_next, UpNextConfig config)
         .handle_key = handle_key,
         .update = update,
         .draw = draw,
+        .damage = take_damage,
     };
     return &up_next->screen;
 }

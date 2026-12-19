@@ -156,6 +156,9 @@ typedef struct AppState {
     bool light_after_frame;
     bool frame_changed;
     bool frame_stable;
+    bool full_render;
+    bool toast_was_visible;
+    bool status_bar_valid;
     bool render_scheduled;
     bool seen_status_valid;
     PlayerStatus seen_status;
@@ -193,7 +196,7 @@ static AppState app;
 
 static const FadeTiming SPLASH_TIMING = {.fade_ms = 300, .hold_ms = 200, .rising = true};
 static const uint32_t SCREEN_ON_CLOCK_MHZ = 200;
-static const uint32_t SCREEN_IDLE_CLOCK_MHZ = 96;
+static const uint32_t SCREEN_IDLE_CLOCK_MHZ = 24;
 static const uint32_t IDLE_CLOCK_MHZ = 24;
 static const FadeTiming GOODBYE_TIMING = {.fade_ms = 600, .hold_ms = 400, .rising = false};
 static const char SPLASH_TEXT[] = "EchoPod";
@@ -332,9 +335,11 @@ static void follow_orientation(void)
     if (theme_key(&app.settings.settings) != app.shown_theme) {
         apply_orientation();
         app.frame_stable = false;
+        app.full_render = true;
     }
     if (theme_store_tend_assets()) {
         app.frame_stable = false;
+        app.full_render = true;
     }
     app.power.menu_is_media = app.settings.settings.options[OPTION_MENU_KEY] == MENU_KEY_NEXT;
 }
@@ -437,6 +442,7 @@ static void set_display(bool on)
         app.activity_until_ms = hal_clock_milliseconds() + ACTIVITY_RENDER_MS;
     }
     app.frame_stable = false;
+    app.full_render = true;
     if (on) {
         frame_diff_forget(&app.frame_diff);
     } else {
@@ -615,6 +621,7 @@ static void start_slide(Screen *leaving, int depth_before, uint32_t now_ms)
     uint32_t duration = settings_animation_ms(app.settings.settings.options, SLIDE_DURATION_MS);
     app.leaving = leaving;
     app.frame_stable = false;
+    app.full_render = true;
     if (duration == 0) {
         app.slide.active = false;
         return;
@@ -1038,7 +1045,8 @@ static void paint_backdrop(void *context, Canvas *canvas)
     backdrop_paint(canvas, current_theme(), canvas->clip);
 }
 
-static void render(FrameDrawer drawer, bool drawer_paints_everything, int strip_height)
+static void render_rect(FrameDrawer drawer, bool drawer_paints_everything, int strip_height,
+                        Rect area)
 {
     theme_store_watch_assets();
     const Wallpaper *wallpaper = current_theme()->wallpaper;
@@ -1053,8 +1061,15 @@ static void render(FrameDrawer drawer, bool drawer_paints_everything, int strip_
         .drawer_paints_everything = drawer_paints_everything,
     };
     FrameSink sink = {.write = write_to_display, .context = NULL};
-    strip_renderer_render(&renderer, drawer, sink);
+    strip_renderer_render_area(&renderer, drawer, sink, area);
     hal_display_present();
+}
+
+static void render(FrameDrawer drawer, bool drawer_paints_everything, int strip_height)
+{
+    render_rect(drawer, drawer_paints_everything, strip_height,
+                (Rect){0, 0, current_theme()->metrics.screen_width,
+                       current_theme()->metrics.screen_height});
 }
 
 static void schedule_render(uint32_t at_ms)
@@ -1065,6 +1080,15 @@ static void schedule_render(uint32_t at_ms)
     }
 }
 
+static bool status_bar_differs(const StatusBarState *first, const StatusBarState *second)
+{
+    return first->playback != second->playback || first->play_modes != second->play_modes ||
+           first->shuffle != second->shuffle || first->repeat != second->repeat ||
+           first->battery_known != second->battery_known ||
+           first->battery_percent != second->battery_percent ||
+           first->charging != second->charging || first->hide_percent != second->hide_percent;
+}
+
 static void render_frame(void)
 {
     uint32_t now_ms = hal_clock_milliseconds();
@@ -1073,10 +1097,27 @@ static void render_frame(void)
     uint32_t started_us = hal_clock_microseconds();
     app.send_us = 0;
     app.frame_changed = false;
-    app.status_bar = current_status_bar();
+    StatusBarState bar = current_status_bar();
+    if (!app.status_bar_valid || status_bar_differs(&app.status_bar, &bar)) {
+        app.full_render = true;
+    }
+    app.status_bar = bar;
+    app.status_bar_valid = true;
+    if (app.toast.visible != app.toast_was_visible) {
+        app.full_render = true;
+    }
     bool screen_paints = top_screen()->paints_every_pixel && !fade_running() && !slide_running();
     marquee_frame_start();
-    render((FrameDrawer){.draw = draw_frame, .context = &app}, screen_paints, STRIP_HEIGHT);
+    Rect damage;
+    bool partial = !app.full_render && !slide_running() && !fade_running() && !app.toast.visible &&
+                   top_screen()->damage != NULL &&
+                   top_screen()->damage(top_screen()->context, &damage) && !rect_is_empty(damage);
+    if (partial) {
+        render_rect((FrameDrawer){.draw = draw_frame, .context = &app}, screen_paints, STRIP_HEIGHT,
+                    damage);
+    } else {
+        render((FrameDrawer){.draw = draw_frame, .context = &app}, screen_paints, STRIP_HEIGHT);
+    }
     uint32_t render_us = hal_clock_microseconds() - started_us;
     frame_stats_record(&app.send_stats, app.send_us);
     frame_stats_record(&app.draw_stats, render_us - app.send_us);
@@ -1121,6 +1162,8 @@ static void render_frame(void)
         schedule_render(now_ms + IDLE_RENDER_MS);
     }
     schedule_render(now_ms + BATTERY_REFRESH_MS);
+    app.full_render = false;
+    app.toast_was_visible = app.toast.visible;
 }
 
 static void flush_save(void)
@@ -1256,6 +1299,7 @@ ECHO_STARTUP_CODE static void start_up(void)
     app.powered_off = false;
     app.charging = false;
     app.frame_stable = false;
+    app.full_render = true;
     app.key_activity = false;
     app.idle = false;
     app.saying_goodbye = false;
@@ -1514,6 +1558,7 @@ void app_choice_show(const char *title, const StringId *options, int count, int 
         set_display(true);
     }
     app.frame_stable = false;
+    app.full_render = true;
 }
 
 static void draw_prompt(void *context, Canvas *canvas)
@@ -1564,6 +1609,7 @@ int app_choice_step(void)
 void app_choice_close(void)
 {
     app.frame_stable = false;
+    app.full_render = true;
     app_dac_keys_stop();
 }
 
@@ -1619,6 +1665,7 @@ static void charge_step(uint32_t now_ms)
             app.charge_battery.percent != previous.percent ||
             app.charge_battery.charging != previous.charging) {
             app.frame_stable = false;
+            app.full_render = true;
         }
         if (!app.charge_battery.usb_power) {
             app.charging = false;
@@ -1698,6 +1745,7 @@ void app_step(void)
             app.seen_status = status;
             app.seen_status_valid = true;
             app.frame_stable = false;
+            app.full_render = true;
         }
         if (app.key_activity || (int32_t)(app.activity_until_ms - now_ms) > 0 || slide_running() ||
             fade_running() || (int32_t)(now_ms - app.clock_check_ms) >= 500) {
@@ -1753,6 +1801,7 @@ void app_reload_settings_files(void)
     }
     app_startup_return();
     app.frame_stable = false;
+    app.full_render = true;
 }
 
 void app_show_notice(const char *title, const char *message)
@@ -1762,6 +1811,7 @@ void app_show_notice(const char *title, const char *message)
     if (!app.display_on) {
         set_display(true);
     }
+    app.full_render = true;
     render((FrameDrawer){.draw = draw_notice, .context = screen}, false, NOTICE_STRIP_HEIGHT);
     light_after_first_frame();
 }
@@ -1775,6 +1825,7 @@ void app_show_splash(void)
         app.splash = (Fade){.active = false};
     }
     app.frame_stable = false;
+    app.full_render = true;
 }
 
 void app_wake(void)

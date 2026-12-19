@@ -25,3 +25,5 @@ typedef struct StripRenderer {
 } StripRenderer;
 
 void strip_renderer_render(const StripRenderer *renderer, FrameDrawer drawer, FrameSink sink);
+void strip_renderer_render_area(const StripRenderer *renderer, FrameDrawer drawer, FrameSink sink,
+                                Rect area);

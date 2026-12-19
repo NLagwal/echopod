@@ -122,15 +122,19 @@ const char *diagnostics_row_clock(const void *context)
 }
 
 static char last_update_text[DIAGNOSTICS_VALUE_CAPACITY];
+static bool last_update_ready;
 
 const char *diagnostics_row_last_update(const void *context)
 {
     (void)context;
-    HalUpdateRecord update;
-    if (!update_record_read(&update)) {
-        update = hal_system_start_info().last_update;
+    if (!last_update_ready) {
+        HalUpdateRecord update;
+        if (!update_record_read(&update)) {
+            update = hal_system_start_info().last_update;
+        }
+        diagnostics_update_text(update, last_update_text, sizeof last_update_text);
+        last_update_ready = true;
     }
-    diagnostics_update_text(update, last_update_text, sizeof last_update_text);
     return last_update_text;
 }
 

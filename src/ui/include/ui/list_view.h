@@ -40,6 +40,11 @@ typedef struct ListView {
     uint32_t section_jumped_ms;
     int section_row;
     int section;
+    Rect drawn_area;
+    Rect damage;
+    int drawn_top;
+    bool has_drawn;
+    bool damaged;
 } ListView;
 
 void list_view_init(ListView *view, const ListModel *model, const Theme *theme, uint32_t now_ms);
@@ -52,4 +57,5 @@ int list_section_of_key(const char *key);
 const char *list_section_label(int section);
 void list_view_restart_marquee(ListView *view, uint32_t now_ms);
 void list_view_select(ListView *view, int index, uint32_t now_ms);
-void list_view_draw(const ListView *view, Canvas *canvas, Rect area, uint32_t now_ms);
+void list_view_draw(ListView *view, Canvas *canvas, Rect area, uint32_t now_ms);
+bool list_view_take_damage(ListView *view, Rect *area);

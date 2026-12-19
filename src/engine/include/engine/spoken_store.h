@@ -14,7 +14,7 @@ extern const char SPOKEN_STORE_PATH[];
 
 enum {
     SPOKEN_PUT_INTERVAL_MS = 5000,
-    SPOKEN_SAVE_INTERVAL_MS = 30000
+    SPOKEN_SAVE_INTERVAL_MS = 60000
 };
 
 typedef struct SpokenFollow {

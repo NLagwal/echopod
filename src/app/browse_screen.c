@@ -764,7 +764,7 @@ static const char *empty_message(const BrowseScreen *browse)
 
 static void draw(void *context, Canvas *canvas)
 {
-    const BrowseScreen *browse = context;
+    BrowseScreen *browse = context;
     const Theme *theme = browse->pool->config.theme;
     Rect content = theme_content_area(theme);
     header_draw(canvas, theme, browse->title);
@@ -789,6 +789,12 @@ static bool folder_shows_shuffle(const BrowsePoolConfig *config, BrowseQuery que
 {
     return query.subject != ROOT_FOLDER &&
            browse_count(config->library, browse_folder_tracks(query)) > 0;
+}
+
+static bool take_damage(void *context, Rect *area)
+{
+    BrowseScreen *browse = context;
+    return list_view_take_damage(&browse->list, area);
 }
 
 static Screen *open_level(BrowsePool *pool, int level, BrowseQuery query, SpokenKind shelf)
@@ -836,6 +842,7 @@ static Screen *open_level(BrowsePool *pool, int level, BrowseQuery query, Spoken
         .handle_key = handle_key,
         .update = update,
         .draw = draw,
+        .damage = take_damage,
     };
     return &browse->screen;
 }

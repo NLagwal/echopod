@@ -727,7 +727,7 @@ static void animations_off_makes_screen_changes_instant(void)
     CHECK_EQUAL(presents, fake_hal_present_count());
 }
 
-static void an_idle_screen_sleeps_and_drops_the_clock_to_96_mhz(void)
+static void an_idle_screen_sleeps_and_drops_the_clock_to_24_mhz(void)
 {
     start_app();
     step();
@@ -735,7 +735,7 @@ static void an_idle_screen_sleeps_and_drops_the_clock_to_96_mhz(void)
     step();
     int presents = fake_hal_present_count();
     CHECK(app_idle());
-    CHECK_EQUAL(96, hal_system_clock_mhz());
+    CHECK_EQUAL(24, hal_system_clock_mhz());
     wait_ms(1000);
     CHECK_EQUAL(presents, fake_hal_present_count());
     tap(KEY_VOLUME_UP);
@@ -4305,7 +4305,7 @@ int main(void)
         TEST_CASE(the_equalizer_opens_from_settings_and_is_applied),
         TEST_CASE(the_equalizer_shortcut_scans_the_eq_folder),
         TEST_CASE(animations_off_makes_screen_changes_instant),
-        TEST_CASE(an_idle_screen_sleeps_and_drops_the_clock_to_96_mhz),
+        TEST_CASE(an_idle_screen_sleeps_and_drops_the_clock_to_24_mhz),
         TEST_CASE(gain_is_applied),
         TEST_CASE(saved_settings_are_restored_at_start),
         TEST_CASE(the_orientation_setting_is_saved),

@@ -21,11 +21,24 @@ static void render_strip(const StripRenderer *renderer, Rect strip, FrameDrawer 
     sink.write(sink.context, strip, renderer->strip_pixels);
 }
 
-void strip_renderer_render(const StripRenderer *renderer, FrameDrawer drawer, FrameSink sink)
+void strip_renderer_render_area(const StripRenderer *renderer, FrameDrawer drawer, FrameSink sink,
+                                Rect area)
 {
-    for (int top = 0; top < renderer->screen_height; top += renderer->strip_height) {
-        int height = min_of(renderer->strip_height, renderer->screen_height - top);
+    int first = area.y < 0 ? 0 : area.y;
+    int last = area.y + area.height;
+    if (last > renderer->screen_height) {
+        last = renderer->screen_height;
+    }
+    for (int top = first; top < last;) {
+        int height = min_of(renderer->strip_height, last - top);
         Rect strip = {0, top, renderer->screen_width, height};
         render_strip(renderer, strip, drawer, sink);
+        top += height;
     }
+}
+
+void strip_renderer_render(const StripRenderer *renderer, FrameDrawer drawer, FrameSink sink)
+{
+    strip_renderer_render_area(renderer, drawer, sink,
+                               (Rect){0, 0, renderer->screen_width, renderer->screen_height});
 }

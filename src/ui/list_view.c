@@ -116,6 +116,64 @@ static void note_section(ListView *view, uint32_t now_ms)
     view->section_row = view->selected;
 }
 
+static void mark_damage(ListView *view, Rect area)
+{
+    if (!view->has_drawn) {
+        return;
+    }
+    Rect within = rect_intersection(area, view->drawn_area);
+    if (rect_is_empty(within)) {
+        return;
+    }
+    if (!view->damaged) {
+        view->damage = within;
+        view->damaged = true;
+    } else {
+        int left = view->damage.x < within.x ? view->damage.x : within.x;
+        int top = view->damage.y < within.y ? view->damage.y : within.y;
+        int right_damage = view->damage.x + view->damage.width;
+        int right_within = within.x + within.width;
+        int right = right_damage > right_within ? right_damage : right_within;
+        int bottom_damage = view->damage.y + view->damage.height;
+        int bottom_within = within.y + within.height;
+        int bottom = bottom_damage > bottom_within ? bottom_damage : bottom_within;
+        view->damage = (Rect){left, top, right - left, bottom - top};
+    }
+}
+
+static void mark_rows(ListView *view, int old_selected, int old_top)
+{
+    if (!view->has_drawn) {
+        return;
+    }
+    int new_top = top_showing_selection(view);
+    if (view->model->section != NULL || old_top != new_top) {
+        mark_damage(view, view->drawn_area);
+        return;
+    }
+    int visible = list_view_rows(view);
+    int height = view->theme->metrics.row_height;
+    int width = view->theme->metrics.screen_width;
+    int selected[2] = {old_selected, view->selected};
+    for (int index = 0; index < 2; index++) {
+        int row = selected[index];
+        if (row < old_top || row >= old_top + visible) {
+            continue;
+        }
+        mark_damage(view, (Rect){0, view->drawn_area.y + (row - old_top) * height, width, height});
+    }
+}
+
+bool list_view_take_damage(ListView *view, Rect *area)
+{
+    if (!view->damaged) {
+        return false;
+    }
+    *area = view->damage;
+    view->damaged = false;
+    return true;
+}
+
 void list_view_move(ListView *view, int delta, bool wrap, uint32_t now_ms)
 {
     int count = item_count(view);
@@ -126,10 +184,13 @@ void list_view_move(ListView *view, int delta, bool wrap, uint32_t now_ms)
     if (target == view->selected) {
         return;
     }
+    int old_selected = view->selected;
+    int old_top = top_showing_selection(view);
     view->selected = target;
     view->selection_changed_ms = now_ms;
     keep_selection_visible(view);
     note_section(view, now_ms);
+    mark_rows(view, old_selected, old_top);
 }
 
 void list_view_start_scroll(ListView *view, int direction, uint32_t now_ms)
@@ -217,10 +278,15 @@ void list_view_select(ListView *view, int index, uint32_t now_ms)
         return;
     }
     int target = index < 0 ? 0 : index >= count ? count - 1 : index;
+    int old_selected = view->selected;
+    int old_top = top_showing_selection(view);
     view->selected = target;
     view->selection_changed_ms = now_ms;
     keep_selection_visible(view);
     note_section(view, now_ms);
+    if (target != old_selected) {
+        mark_rows(view, old_selected, old_top);
+    }
 }
 
 void list_view_restart_marquee(ListView *view, uint32_t now_ms)
@@ -350,7 +416,7 @@ static void draw_section(const ListView *view, Canvas *canvas, Rect area, uint32
     text_draw_glyph_scaled(canvas, style, inner, (uint32_t)(unsigned char)label[0], scale);
 }
 
-void list_view_draw(const ListView *view, Canvas *canvas, Rect area, uint32_t now_ms)
+void list_view_draw(ListView *view, Canvas *canvas, Rect area, uint32_t now_ms)
 {
     backdrop_paint(canvas, view->theme, area);
     Rect rows = area;
@@ -370,4 +436,8 @@ void list_view_draw(const ListView *view, Canvas *canvas, Rect area, uint32_t no
         }
     }
     draw_section(view, canvas, area, now_ms);
+    view->drawn_area = area;
+    view->drawn_top = top;
+    view->has_drawn = true;
+    view->damaged = false;
 }

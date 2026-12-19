@@ -57,10 +57,16 @@ static void update(void *context, uint32_t now_ms)
 
 static void draw(void *context, Canvas *canvas)
 {
-    const ChoiceScreen *choice = context;
+    ChoiceScreen *choice = context;
     const Theme *theme = choice->config.theme;
     header_draw(canvas, theme, choice->config.title);
     list_view_draw(&choice->list, canvas, theme_content_area(theme), choice->now_ms);
+}
+
+static bool take_damage(void *context, Rect *area)
+{
+    ChoiceScreen *choice = context;
+    return list_view_take_damage(&choice->list, area);
 }
 
 Screen *choice_screen_init(ChoiceScreen *choice, ChoiceConfig config)
@@ -78,6 +84,7 @@ Screen *choice_screen_init(ChoiceScreen *choice, ChoiceConfig config)
         .handle_key = handle_key,
         .update = update,
         .draw = draw,
+        .damage = take_damage,
     };
     return &choice->screen;
 }

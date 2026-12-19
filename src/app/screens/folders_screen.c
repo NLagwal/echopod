@@ -213,10 +213,16 @@ static void update(void *context, uint32_t now_ms)
 
 static void draw(void *context, Canvas *canvas)
 {
-    const FoldersScreen *folders = context;
+    FoldersScreen *folders = context;
     const Theme *theme = folders->config.theme;
     header_draw(canvas, theme, folders->screen.title);
     list_view_draw(&folders->list, canvas, theme_content_area(theme), folders->now_ms);
+}
+
+static bool take_damage(void *context, Rect *area)
+{
+    FoldersScreen *folders = context;
+    return list_view_take_damage(&folders->list, area);
 }
 
 Screen *folders_screen_init(FoldersScreen *folders, FoldersConfig config)
@@ -233,6 +239,7 @@ Screen *folders_screen_init(FoldersScreen *folders, FoldersConfig config)
         .handle_key = handle_key,
         .update = update,
         .draw = draw,
+        .damage = take_damage,
     };
     return &folders->screen;
 }

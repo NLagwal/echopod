@@ -151,6 +151,15 @@ static void draw(void *context, Canvas *canvas)
     panel->draw(panel->context, canvas, side);
 }
 
+static bool take_damage(void *context, Rect *area)
+{
+    MenuScreen *menu = context;
+    if (menu->config.panel.draw != NULL || menu->config.scene != NULL) {
+        return false;
+    }
+    return list_view_take_damage(&menu->list, area);
+}
+
 Screen *menu_screen_init(MenuScreen *menu, MenuConfig config)
 {
     *menu = (MenuScreen){.config = config};
@@ -168,6 +177,7 @@ Screen *menu_screen_init(MenuScreen *menu, MenuConfig config)
         .handle_key = handle_key,
         .update = update,
         .draw = draw,
+        .damage = take_damage,
     };
     return &menu->screen;
 }

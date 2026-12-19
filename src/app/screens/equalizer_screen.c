@@ -202,7 +202,7 @@ static void update_picker(void *context, uint32_t now_ms)
 
 static void draw_picker(void *context, Canvas *canvas)
 {
-    const EqualizerScreen *equalizer = context;
+    EqualizerScreen *equalizer = context;
     const Theme *theme = equalizer->config.theme;
     header_draw(canvas, theme, equalizer->screen.title);
     list_view_draw(&equalizer->list, canvas, theme_content_area(theme), equalizer->now_ms);
@@ -231,6 +231,12 @@ static bool preview_file(EqualizerScreen *equalizer, int index)
     return true;
 }
 
+static bool take_damage(void *context, Rect *area)
+{
+    EqualizerScreen *equalizer = context;
+    return list_view_take_damage(&equalizer->list, area);
+}
+
 Screen *equalizer_screen_init(EqualizerScreen *equalizer, EqualizerConfig config)
 {
     *equalizer = (EqualizerScreen){.config = config};
@@ -244,6 +250,7 @@ Screen *equalizer_screen_init(EqualizerScreen *equalizer, EqualizerConfig config
         .handle_key = handle_picker_key,
         .update = update_picker,
         .draw = draw_picker,
+        .damage = take_damage,
     };
     return &equalizer->screen;
 }

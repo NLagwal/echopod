@@ -32,6 +32,7 @@ struct Screen {
     ScreenAction (*handle_key)(void *context, KeyEvent event, uint32_t now_ms);
     void (*update)(void *context, uint32_t now_ms);
     void (*draw)(void *context, Canvas *canvas);
+    bool (*damage)(void *context, Rect *area);
 };
 
 ScreenAction screen_action_none(void);
