@@ -3780,7 +3780,7 @@ static void the_status_bar_shows_shuffle_and_repeat_only_when_the_setting_is_on(
     CHECK(area_has_color(repeat, DEFAULT_THEME.colors->header_text));
 }
 
-static void start_app_with_power_mode(PowerMode mode)
+static void start_ui_with_power_mode(PowerMode mode)
 {
     static uint8_t mode_settings[SETTINGS_FILE_SIZE];
     Settings settings = settings_defaults();
@@ -3813,12 +3813,12 @@ static void the_status_bar_shows_the_active_power_mode(void)
     Color max_performance[200];
     int count = area.width * area.height;
     CHECK(count <= (int)(sizeof normal / sizeof normal[0]));
-    start_app_with_power_mode(POWER_MODE_NORMAL);
+    start_ui_with_power_mode(POWER_MODE_NORMAL);
     snapshot_pixels(area, normal);
-    start_app_with_power_mode(POWER_MODE_BATTERY_SAVER);
+    start_ui_with_power_mode(POWER_MODE_BATTERY_SAVER);
     snapshot_pixels(area, battery_saver);
     CHECK(memcmp(normal, battery_saver, (size_t)count * sizeof normal[0]) != 0);
-    start_app_with_power_mode(POWER_MODE_MAX_PERFORMANCE);
+    start_ui_with_power_mode(POWER_MODE_MAX_PERFORMANCE);
     snapshot_pixels(area, max_performance);
     CHECK(memcmp(normal, max_performance, (size_t)count * sizeof normal[0]) != 0);
     CHECK(memcmp(battery_saver, max_performance, (size_t)count * sizeof normal[0]) != 0);
