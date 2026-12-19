@@ -160,6 +160,7 @@ typedef struct AppState {
     bool seen_status_valid;
     PlayerStatus seen_status;
     uint32_t activity_until_ms;
+    uint32_t clock_check_ms;
     bool key_activity;
     bool idle;
     uint32_t idle_render_ms;
@@ -408,7 +409,7 @@ static void use_wanted_clock(void)
     bool active =
         app.display_on && (app.key_activity || (int32_t)(app.activity_until_ms - now_ms) > 0 ||
                            slide_running() || fade_running());
-    hal_audio_allow_slow_clock(!app.display_on || !active);
+    hal_audio_allow_slow_clock(true);
     if (!hal_audio_status().idle) {
         return;
     }
@@ -1698,7 +1699,11 @@ void app_step(void)
             app.seen_status_valid = true;
             app.frame_stable = false;
         }
-        use_wanted_clock();
+        if (app.key_activity || (int32_t)(app.activity_until_ms - now_ms) > 0 || slide_running() ||
+            fade_running() || (int32_t)(now_ms - app.clock_check_ms) >= 500) {
+            app.clock_check_ms = now_ms;
+            use_wanted_clock();
+        }
         spoken_store_follow(&app.spoken, status, now_ms);
         follow_history(&status, now_ms);
         explain_refusals(now_ms);
@@ -1706,9 +1711,6 @@ void app_step(void)
     }
     if (app.powered_off) {
         return;
-    }
-    if (!app.display_on) {
-        use_wanted_clock();
     }
     toast_update(&app.toast, now_ms);
     bool draw = app.display_on && frame_needed(now_ms);

@@ -32,6 +32,7 @@ enum {
     FILL_BUDGET_BYTES = 8192,
     IDLE_SHUTDOWN_MS = 3000,
     PAUSE_REST_MS = 5000,
+    PAUSE_REST_LIT_MS = 30000,
     AUDIO_CLOCK_MHZ = 200,
     SLOW_CLOCK_MHZ = 96,
     SLOW_CLOCK_MAX_RATE = 48000,
@@ -43,7 +44,7 @@ enum {
     TONE_PERIOD_SAMPLES = 100,
     TONE_AMPLITUDE = 9000,
     MILLISECONDS_PER_SECOND = 1000,
-    JACK_POLL_MS = 10,
+    JACK_POLL_MS = 50,
     SNIFF_BYTES = 12,
     LIGHT_SNIFF_BYTES = 28,
     COLD_LEAD_MS = 60,
@@ -124,6 +125,8 @@ static int8_t replay_album;
 static bool replay_album_known;
 static HalAudioOutput output_setting;
 static uint32_t last_jack_poll_ms;
+static uint32_t last_service_ms;
+static bool service_seen;
 static HalAudioStats stats;
 static uint32_t read_us_pending;
 static uint32_t output_started_us;
@@ -1017,8 +1020,9 @@ static void shut_down_when_idle(void)
 
 static void rest_when_paused(void)
 {
+    uint32_t wait_ms = board_display_lit() ? PAUSE_REST_LIT_MS : PAUSE_REST_MS;
     if (!board_saving(HAL_SAVING_PAUSE_OFF) || engine.state != AUDIO_ENGINE_PAUSED ||
-        hal_clock_milliseconds() - paused_since_ms < PAUSE_REST_MS) {
+        hal_clock_milliseconds() - paused_since_ms < wait_ms) {
         return;
     }
     rest_position_ms = audio_engine_status(&engine).position_ms;
@@ -1055,6 +1059,12 @@ void hal_audio_service(void)
     if (!engine_ready || !transferring || tone_active) {
         return;
     }
+    uint32_t now_ms = hal_clock_milliseconds();
+    if (service_seen && now_ms == last_service_ms) {
+        return;
+    }
+    service_seen = true;
+    last_service_ms = now_ms;
     update_consumed();
     pump(consumed);
     start_deferred();
