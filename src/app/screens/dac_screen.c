@@ -9,18 +9,20 @@
 #include "ui/label.h"
 
 enum {
-    CARD_GAP = 8,
-    CARD_PADDING = 10,
+    CARD_PADDING_X = 10,
     LINE_GAP = 4,
+    SMALL_GAP = 2,
     BATTERY_WIDTH = 28,
     BATTERY_HEIGHT = 14,
     BATTERY_NUB_WIDTH = 3,
     BATTERY_NUB_HEIGHT = 6,
     BATTERY_INSET = 2,
-    BAR_HEIGHT = 8,
     TEXT_CAPACITY = 40,
     RATE_CAPACITY = 20,
     NUMBER_CAPACITY = 12,
+    STATS_TEXT_CAPACITY = 192,
+    STATS_LINE_CAPACITY = 96,
+    STATS_MAX_LINES = 6,
     STATUS_ICON_SIZE = 10,
     FULL_PERCENT = 100,
     LOW_BATTERY_PERCENT = 15,
@@ -36,6 +38,13 @@ static const Font *font_or(const Font *font, const Font *fallback)
 {
     return font != NULL ? font : fallback;
 }
+
+static void append_unsigned(char *text, size_t capacity, uint32_t value)
+{
+    StringBuilder builder = string_builder_make(text, capacity);
+    string_builder_append_unsigned(&builder, value);
+}
+
 static void rate_text(uint32_t rate, char *text, size_t capacity)
 {
     StringBuilder builder = string_builder_make(text, capacity);
@@ -142,16 +151,21 @@ static Color state_color(const Theme *theme, AppDacState state)
 }
 
 static void draw_hero(Canvas *canvas, const Theme *theme, Rect card, const AppDacStatus *status,
-                      const Font *title, const Font *small)
+                      const Font *title, const Font *small, bool portrait)
 {
-    int pad = CARD_PADDING;
-    Rect inner = {card.x + pad, card.y + pad, card.width - 2 * pad, card.height - 2 * pad};
+    int pad_y = portrait ? 10 : 7;
+    Rect inner = {card.x + CARD_PADDING_X, card.y + pad_y, card.width - 2 * CARD_PADDING_X,
+                  card.height - 2 * pad_y};
     int title_height = font_line_height(title);
     int small_height = font_line_height(small);
     int block = title_height + LINE_GAP + small_height;
+    if (portrait) {
+        block += SMALL_GAP + small_height;
+    }
     int top = inner.y + (inner.height - block) / 2;
     Rect title_row = {inner.x, top, inner.width, title_height};
     Rect status_row = {inner.x, top + title_height + LINE_GAP, inner.width, small_height};
+    Rect speed_row = {inner.x, status_row.y + small_height + SMALL_GAP, inner.width, small_height};
     draw_battery_block(canvas, theme, title_row, status, small);
 
     char rate[RATE_CAPACITY];
@@ -162,17 +176,16 @@ static void draw_hero(Canvas *canvas, const Theme *theme, Rect card, const AppDa
         rate_text(status->sample_rate, rate, sizeof rate);
         main = rate;
     }
-    int main_width = text_width(title, main);
     int reserved = BATTERY_WIDTH + BATTERY_NUB_WIDTH + 4 + text_width(small, "100%") + 8;
     int available = title_row.width - reserved;
     if (available < 0) {
         available = 0;
     }
-    const Font *main_font = main_width <= available ? title : small;
+    const Font *main_font = text_width(title, main) <= available ? title : small;
     Rect main_area = {title_row.x, title_row.y, available, title_height};
     if (main_font == small) {
-        main_area.y = title_row.y + (title_height - font_line_height(small)) / 2;
-        main_area.height = font_line_height(small);
+        main_area.y = title_row.y + (title_height - small_height) / 2;
+        main_area.height = small_height;
     }
     label_draw(canvas, (TextStyle){.font = main_font, .color = theme->colors->text},
                (Label){.area = main_area, .text = main});
@@ -199,13 +212,18 @@ static void draw_hero(Canvas *canvas, const Theme *theme, Rect card, const AppDa
     }
     label_draw(canvas, (TextStyle){.font = small, .color = color},
                (Label){.area = status_row, .text = line});
+    if (portrait) {
+        label_draw(canvas, (TextStyle){.font = small, .color = theme->colors->text_secondary},
+                   (Label){.area = speed_row,
+                           .text = status->high_speed ? HIGH_SPEED_TEXT : FULL_SPEED_TEXT});
+    }
 }
 
 static void draw_volume(Canvas *canvas, const Theme *theme, Rect card, const AppDacStatus *status,
-                        const Font *body, const Font *small)
+                        const Font *body, const Font *small, int bar_height, int pad_y)
 {
-    int pad = CARD_PADDING;
-    Rect inner = {card.x + pad, card.y + pad, card.width - 2 * pad, card.height - 2 * pad};
+    Rect inner = {card.x + CARD_PADDING_X, card.y + pad_y, card.width - 2 * CARD_PADDING_X,
+                  card.height - 2 * pad_y};
     int body_height = font_line_height(body);
     int small_height = font_line_height(small);
     int row_height = body_height > small_height ? body_height : small_height;
@@ -219,18 +237,92 @@ static void draw_volume(Canvas *canvas, const Theme *theme, Rect card, const App
     StringBuilder builder = string_builder_make(volume, sizeof volume);
     string_builder_append_unsigned(&builder, status->volume);
     string_builder_append_char(&builder, '/');
-    StringBuilder upper = string_builder_make(maximum, sizeof maximum);
-    string_builder_append_unsigned(&upper, status->max_volume);
+    append_unsigned(maximum, sizeof maximum, status->max_volume);
     string_builder_append(&builder, maximum);
     draw_right(canvas, body, theme->colors->text, title_row, volume);
 
-    Rect bar = {inner.x, inner.y + inner.height - BAR_HEIGHT, inner.width, BAR_HEIGHT};
+    Rect bar = {inner.x, inner.y + inner.height - bar_height, inner.width, bar_height};
     box_draw(canvas, theme->colors, &theme->boxes->progress_track, bar);
     int filled = status->max_volume == 0 ? 0 : bar.width * status->volume / status->max_volume;
     if (filled > 0) {
         box_draw(canvas, theme->colors, &theme->boxes->progress_fill,
                  (Rect){bar.x, bar.y, filled, bar.height});
     }
+}
+
+static void line_text(char *line, const char *start, size_t bytes, size_t capacity)
+{
+    size_t length = bytes < capacity - 1 ? bytes : capacity - 1;
+    while (length > 0 && start[length - 1] == ' ') {
+        length--;
+    }
+    for (size_t index = 0; index < length; index++) {
+        line[index] = start[index];
+    }
+    line[length] = '\0';
+}
+
+static void draw_wrapped(Canvas *canvas, const Font *font, Color color, Rect area, const char *text)
+{
+    int line_height = font_line_height(font);
+    if (line_height <= 0) {
+        return;
+    }
+    const char *starts[STATS_MAX_LINES];
+    size_t lengths[STATS_MAX_LINES];
+    int count = 0;
+    const char *cursor = text;
+    while (*cursor != '\0' && count < STATS_MAX_LINES) {
+        while (*cursor == ' ') {
+            cursor++;
+        }
+        if (*cursor == '\0') {
+            break;
+        }
+        LabelRow row = label_wrap(font, cursor, area.width);
+        if (row.byte_count == 0) {
+            break;
+        }
+        starts[count] = cursor;
+        lengths[count] = row.byte_count;
+        count++;
+        cursor += row.byte_count;
+    }
+    int top = area.y + (area.height - count * line_height) / 2;
+    if (top < area.y) {
+        top = area.y;
+    }
+    for (int index = 0; index < count; index++) {
+        if (top + line_height > area.y + area.height) {
+            break;
+        }
+        char line[STATS_LINE_CAPACITY];
+        line_text(line, starts[index], lengths[index], sizeof line);
+        Rect row = {area.x, top, area.width, line_height};
+        label_draw(canvas, (TextStyle){.font = font, .color = color},
+                   (Label){.area = label_centered_area(font, row, line), .text = line});
+        top += line_height;
+    }
+}
+
+static void draw_stats(Canvas *canvas, const Theme *theme, Rect card, const AppDacStatus *status,
+                       const Font *small, int pad_y)
+{
+    char missed[NUMBER_CAPACITY];
+    char dropped[NUMBER_CAPACITY];
+    char repeated[NUMBER_CAPACITY];
+    char restarts[NUMBER_CAPACITY];
+    append_unsigned(missed, sizeof missed, status->missed);
+    append_unsigned(dropped, sizeof dropped, status->dropped);
+    append_unsigned(repeated, sizeof repeated, status->repeated);
+    append_unsigned(restarts, sizeof restarts, status->restarts);
+    const char *arguments[] = {missed, dropped, repeated, restarts};
+    char text[STATS_TEXT_CAPACITY];
+    StringBuilder builder = string_builder_make(text, sizeof text);
+    i18n_format(&builder, STR_USB_COUNTERS, arguments, 4);
+    Rect inner = {card.x + CARD_PADDING_X, card.y + pad_y, card.width - 2 * CARD_PADDING_X,
+                  card.height - 2 * pad_y};
+    draw_wrapped(canvas, small, theme->colors->text_secondary, inner, text);
 }
 
 void dac_screen_draw(Canvas *canvas, const Theme *theme, const AppDacStatus *status)
@@ -245,27 +337,54 @@ void dac_screen_draw(Canvas *canvas, const Theme *theme, const AppDacStatus *sta
     if (body == NULL || small == NULL || title == NULL) {
         return;
     }
-    if (width >= 280) {
+    bool portrait = theme_is_portrait(theme);
+    if (!portrait && width >= 280) {
         Rect title_row = theme_title_area(theme);
-        int badge_width = text_width(small, status->high_speed ? HIGH_SPEED_TEXT : FULL_SPEED_TEXT);
+        const char *speed = status->high_speed ? HIGH_SPEED_TEXT : FULL_SPEED_TEXT;
+        int badge_width = text_width(small, speed);
         Rect badge = {width - theme->metrics.padding - badge_width, title_row.y, badge_width,
                       title_row.height};
-        label_draw(
-            canvas, (TextStyle){.font = small, .color = theme->colors->header_text},
-            (Label){.area = badge, .text = status->high_speed ? HIGH_SPEED_TEXT : FULL_SPEED_TEXT});
+        label_draw(canvas, (TextStyle){.font = small, .color = theme->colors->header_text},
+                   (Label){.area = badge, .text = speed});
     }
     Rect content = theme_content_area(theme);
     int pad = theme->metrics.padding;
-    bool portrait = theme_is_portrait(theme);
+    int gap = portrait ? 8 : 4;
+    int margin = portrait ? 8 : 2;
+    int available = content.height - 2 * margin - 2 * gap;
+    int hero_height;
+    int volume_height;
+    int stats_height;
+    int volume_pad_y;
+    int stats_pad_y;
+    int bar_height;
+    if (portrait) {
+        hero_height = available - 72 - 80;
+        volume_height = 72;
+        stats_height = 80;
+        volume_pad_y = 10;
+        stats_pad_y = 8;
+        bar_height = 12;
+    } else {
+        hero_height = available - 40 - 40;
+        volume_height = 40;
+        stats_height = 40;
+        volume_pad_y = 6;
+        stats_pad_y = 5;
+        bar_height = 8;
+    }
+    if (hero_height < 44) {
+        hero_height = 44;
+    }
+    int top = content.y + margin;
     int card_width = content.width - 2 * pad;
-    int hero_height = portrait ? 86 : 62;
-    int volume_height = portrait ? 66 : 54;
-    int total = hero_height + CARD_GAP + volume_height;
-    int top = content.y + (content.height - total) / 2;
     Rect hero = {pad, top, card_width, hero_height};
-    Rect volume = {pad, top + hero_height + CARD_GAP, card_width, volume_height};
+    Rect volume = {pad, top + hero_height + gap, card_width, volume_height};
+    Rect stats = {pad, volume.y + volume_height + gap, card_width, stats_height};
     box_draw(canvas, theme->colors, &theme->boxes->section, hero);
     box_draw(canvas, theme->colors, &theme->boxes->section, volume);
-    draw_hero(canvas, theme, hero, status, title, small);
-    draw_volume(canvas, theme, volume, status, body, small);
+    box_draw(canvas, theme->colors, &theme->boxes->section, stats);
+    draw_hero(canvas, theme, hero, status, title, small, portrait);
+    draw_volume(canvas, theme, volume, status, body, small, bar_height, volume_pad_y);
+    draw_stats(canvas, theme, stats, status, small, stats_pad_y);
 }

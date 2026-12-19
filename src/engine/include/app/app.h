@@ -29,6 +29,10 @@ typedef enum AppDacState {
 
 typedef struct AppDacStatus {
     uint32_t sample_rate;
+    uint32_t missed;
+    uint32_t dropped;
+    uint32_t repeated;
+    uint32_t restarts;
     uint8_t bits;
     uint8_t volume;
     uint8_t max_volume;

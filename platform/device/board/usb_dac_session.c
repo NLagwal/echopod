@@ -87,6 +87,10 @@ static void current_status(AppDacStatus *status)
     HalBattery battery = hal_power_battery();
     *status = (AppDacStatus){
         .sample_rate = audio.rate,
+        .missed = sink.stats.missed,
+        .dropped = sink.stats.dropped,
+        .repeated = sink.stats.repeated,
+        .restarts = sink.stats.realigned,
         .bits = (uint8_t)(BITS_PER_BYTE * sample_bytes),
         .volume = shared->dac_volume,
         .max_volume = HAL_AUDIO_VOLUME_MAX,
@@ -103,7 +107,9 @@ static void current_status(AppDacStatus *status)
 
 static bool status_differs(const AppDacStatus *first, const AppDacStatus *second)
 {
-    return first->sample_rate != second->sample_rate || first->bits != second->bits ||
+    return first->sample_rate != second->sample_rate || first->missed != second->missed ||
+           first->dropped != second->dropped || first->repeated != second->repeated ||
+           first->restarts != second->restarts || first->bits != second->bits ||
            first->volume != second->volume || first->max_volume != second->max_volume ||
            first->battery_percent != second->battery_percent || first->state != second->state ||
            first->high_speed != second->high_speed ||
@@ -129,8 +135,16 @@ static void refresh_state(void)
     notice_refreshed_ms = now_ms;
     AppDacStatus status;
     current_status(&status);
-    if (shown_valid && !status_differs(&shown_status, &status)) {
-        return;
+    if (shown_valid) {
+        AppDacStatus visible = shown_status;
+        visible.missed = status.missed;
+        visible.dropped = status.dropped;
+        visible.repeated = status.repeated;
+        visible.restarts = status.restarts;
+        if (!status_differs(&visible, &status)) {
+            shown_status = status;
+            return;
+        }
     }
     shown_status = status;
     shown_valid = true;
