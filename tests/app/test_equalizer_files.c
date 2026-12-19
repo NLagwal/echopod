@@ -63,6 +63,19 @@ static void the_list_shows_names_without_the_extension(void)
     CHECK_EQUAL(4, equalizer_files_stem_length("Bass"));
 }
 
+static void the_internal_eq_folder_is_scanned_too(void)
+{
+    EqualizerFileList list;
+    fake_hal_reset();
+    fake_hal_add_directory_entry("/EQ", "Card.txt", false, false);
+    fake_hal_add_directory_entry("/:internal/EQ", "Internal.txt", false, false);
+    fake_hal_add_directory_entry("/:internal/EQ", "Card.txt", false, false);
+    equalizer_files_scan(&list);
+    CHECK_EQUAL(2, list.count);
+    CHECK(strcmp("Card", list.names[0]) == 0);
+    CHECK(strcmp("Internal", list.names[1]) == 0);
+}
+
 static void a_missing_folder_lists_nothing(void)
 {
     EqualizerFileList list;
@@ -76,6 +89,7 @@ int main(void)
     static const TestCase cases[] = {
         TEST_CASE(the_scan_keeps_txt_files_and_drops_other_entries),
         TEST_CASE(the_scan_stops_at_the_file_limit),
+        TEST_CASE(the_internal_eq_folder_is_scanned_too),
         TEST_CASE(the_list_shows_names_without_the_extension),
         TEST_CASE(a_missing_folder_lists_nothing),
     };

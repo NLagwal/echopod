@@ -8,13 +8,14 @@
 #include "hal/storage.h"
 
 enum {
-    PATH_CAPACITY = 72,
+    PATH_CAPACITY = 80,
     MISSING_NONE = 0,
     LEGACY_FILE_SIZE = 151
 };
 
 const char EQUALIZER_STORE_PATH[] = "/.echo/equalizer.bin";
 const char EQUALIZER_FOLDER_PATH[] = "/EQ";
+const char EQUALIZER_INTERNAL_FOLDER_PATH[] = "/:internal/EQ";
 
 static bool name_valid(const char *name)
 {
@@ -31,23 +32,40 @@ static bool name_valid(const char *name)
     return true;
 }
 
-static bool make_path(char *path, const char *name)
+static bool make_path(char *path, const char *folder, const char *name)
 {
     if (!name_valid(name)) {
         return false;
     }
     uint32_t length = 0;
-    while (EQUALIZER_FOLDER_PATH[length] != '\0') {
-        path[length] = EQUALIZER_FOLDER_PATH[length];
+    while (folder[length] != '\0') {
+        if (length + 2 >= PATH_CAPACITY) {
+            return false;
+        }
+        path[length] = folder[length];
         length++;
     }
     path[length++] = '/';
-    uint32_t index = 0;
-    while (name[index] != '\0' && length + 1 < PATH_CAPACITY) {
-        path[length++] = name[index++];
+    for (uint32_t index = 0; name[index] != '\0'; index++) {
+        if (length + 2 >= PATH_CAPACITY) {
+            return false;
+        }
+        path[length++] = name[index];
     }
     path[length] = '\0';
-    return name[index] == '\0';
+    return true;
+}
+
+static bool open_preset(HalFile *file, const char *name)
+{
+    char path[PATH_CAPACITY];
+    if (!make_path(path, EQUALIZER_FOLDER_PATH, name)) {
+        return false;
+    }
+    if (hal_file_open(file, path)) {
+        return true;
+    }
+    return make_path(path, EQUALIZER_INTERNAL_FOLDER_PATH, name) && hal_file_open(file, path);
 }
 
 static void copy_name(char *destination, const char *source)
@@ -100,13 +118,8 @@ ECHO_STARTUP_CODE static bool read_preset(void *context, uint32_t offset, char *
 ECHO_STARTUP_CODE bool equalizer_store_read_file(const char *name, EqualizerCurve *curve,
                                                  EqualizerTextError *error)
 {
-    char path[PATH_CAPACITY];
-    if (!make_path(path, name)) {
-        error->problem = EQUALIZER_TEXT_UNREADABLE;
-        return false;
-    }
     HalFile file;
-    if (!hal_file_open(&file, path)) {
+    if (!open_preset(&file, name)) {
         error->problem = EQUALIZER_TEXT_UNREADABLE;
         return false;
     }

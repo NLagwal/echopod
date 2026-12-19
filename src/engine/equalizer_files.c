@@ -49,15 +49,28 @@ void equalizer_files_name(const EqualizerFileList *list, int index, char *name)
     }
 }
 
-void equalizer_files_scan(EqualizerFileList *list)
+static bool listed(const EqualizerFileList *list, const char *name)
 {
-    list->count = 0;
+    for (int index = 0; index < list->count; index++) {
+        uint32_t at = 0;
+        while (name[at] != '\0' && list->names[index][at] == name[at]) {
+            at++;
+        }
+        if (name[at] == '\0' && list->names[index][at] == '\0') {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void scan_folder(EqualizerFileList *list, const char *folder)
+{
     HalDir dir;
-    if (!hal_dir_open(&dir, EQUALIZER_FOLDER_PATH)) {
+    if (list->count == EQUALIZER_FILES_MAX || !hal_dir_open(&dir, folder)) {
         return;
     }
     HalDirEntry entry;
-    while (hal_dir_next(&dir, &entry)) {
+    while (list->count < EQUALIZER_FILES_MAX && hal_dir_next(&dir, &entry)) {
         if (entry.directory || entry.hidden || entry.name[0] == '.' ||
             !text_extension(entry.name)) {
             continue;
@@ -69,15 +82,26 @@ void equalizer_files_scan(EqualizerFileList *list)
         if (length + 1 > EQUALIZER_PRESET_NAME_CAPACITY) {
             continue;
         }
+        char stem[EQUALIZER_PRESET_NAME_CAPACITY];
+        for (uint32_t index = 0; index <= length; index++) {
+            stem[index] = entry.name[index];
+        }
+        stem[length - EXTENSION_LENGTH] = '\0';
+        if (listed(list, stem)) {
+            continue;
+        }
         char *name = list->names[list->count];
         for (uint32_t index = 0; index <= length; index++) {
-            name[index] = entry.name[index];
+            name[index] = stem[index];
         }
-        name[length - EXTENSION_LENGTH] = '\0';
         list->count++;
-        if (list->count == EQUALIZER_FILES_MAX) {
-            break;
-        }
     }
     hal_dir_close(&dir);
+}
+
+void equalizer_files_scan(EqualizerFileList *list)
+{
+    list->count = 0;
+    scan_folder(list, EQUALIZER_FOLDER_PATH);
+    scan_folder(list, EQUALIZER_INTERNAL_FOLDER_PATH);
 }

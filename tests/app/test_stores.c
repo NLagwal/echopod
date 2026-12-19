@@ -262,6 +262,20 @@ static void a_file_preset_is_loaded_and_applied(void)
     CHECK_EQUAL(-10, fake_hal_equalizer().preamp_tenths);
 }
 
+static void an_internal_preset_file_is_loaded(void)
+{
+    static const char TEXT[] = "Preamp: -1 dB\n"
+                               "Filter 1: ON PK Fc 1000 Hz Gain 2 dB Q 1.5\n";
+    fake_hal_reset();
+    fake_hal_add_file("/:internal/EQ/internal.txt", (const uint8_t *)TEXT, sizeof TEXT - 1);
+    EqualizerCurve curve;
+    EqualizerTextError error;
+    CHECK(equalizer_store_file_curve("internal.txt", &curve, &error));
+    CHECK_EQUAL(1, curve.band_count);
+    CHECK_EQUAL(20, curve.bands[0].gain_tenths);
+    CHECK_EQUAL(-10, curve.preamp_tenths);
+}
+
 static void a_missing_file_preset_falls_back_to_off(void)
 {
     EqualizerChoice choice = {.preset = EQUALIZER_PRESET_FILE, .preset_name = "missing.txt"};
@@ -346,6 +360,7 @@ int main(void)
         TEST_CASE(a_card_without_room_to_spare_gets_room_for_just_the_albums),
         TEST_CASE(without_a_covers_file_nothing_grows),
         TEST_CASE(a_file_preset_is_loaded_and_applied),
+        TEST_CASE(an_internal_preset_file_is_loaded),
         TEST_CASE(a_missing_file_preset_falls_back_to_off),
         TEST_CASE(backups_save_and_restore_the_settings),
         TEST_CASE(a_corrupted_or_missing_backup_is_refused),

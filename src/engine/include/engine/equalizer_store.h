@@ -8,6 +8,7 @@
 
 extern const char EQUALIZER_STORE_PATH[];
 extern const char EQUALIZER_FOLDER_PATH[];
+extern const char EQUALIZER_INTERNAL_FOLDER_PATH[];
 
 typedef struct EqualizerStore {
     EqualizerChoice choice;
