@@ -700,7 +700,7 @@ bool hal_audio_queue_next(const char *path, uint32_t token)
         return true;
     }
     queued_probe = probe_path(path);
-    queued_light = board_saving(HAL_SAVING_SLOW_CLOCK) && light_probe(queued_probe);
+    queued_light = light_probe(queued_probe);
     queued_token = token;
     remember(queued_path, path);
     follow_queue();
@@ -1035,6 +1035,12 @@ static void rest_when_paused(void)
 
 static void poll_jack(void)
 {
+    bool needed =
+        board_display_lit() || (output_setting == HAL_AUDIO_OUTPUT_AUTO &&
+                                (path_up || board_core1_streaming() || stream_service != NULL));
+    if (!needed) {
+        return;
+    }
     uint32_t now_ms = hal_clock_milliseconds();
     if (now_ms - last_jack_poll_ms < JACK_POLL_MS) {
         return;
@@ -1047,6 +1053,12 @@ static void poll_jack(void)
 
 void hal_audio_service(void)
 {
+    uint32_t now_ms = hal_clock_milliseconds();
+    if (stream_service == NULL && service_seen && now_ms == last_service_ms) {
+        return;
+    }
+    service_seen = true;
+    last_service_ms = now_ms;
     poll_jack();
     if ((transferring || tone_active) && dac_path_take_underrun()) {
         stats.output_underruns++;
@@ -1059,12 +1071,6 @@ void hal_audio_service(void)
     if (!engine_ready || !transferring || tone_active) {
         return;
     }
-    uint32_t now_ms = hal_clock_milliseconds();
-    if (service_seen && now_ms == last_service_ms) {
-        return;
-    }
-    service_seen = true;
-    last_service_ms = now_ms;
     update_consumed();
     pump(consumed);
     start_deferred();
