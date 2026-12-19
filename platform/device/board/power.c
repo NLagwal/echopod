@@ -186,9 +186,11 @@ bool board_power_key_down(void)
 void hal_power_off(void)
 {
     board_stall_pause(true);
-    while (gpio_read(POWER_KEY)) {
-    }
+    board_audio_shut_down();
     dac_path_stop_if_up();
     board_backlight_off();
+    while (gpio_read(POWER_KEY)) {
+        board_watchdog_kick();
+    }
     release_power_hold();
 }
