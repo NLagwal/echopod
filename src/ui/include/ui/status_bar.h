@@ -27,7 +27,8 @@ typedef enum StatusPowerMode {
 
 enum {
     STATUS_BAR_LOW_BATTERY_PERCENT = 15,
-    STATUS_BAR_PERCENT_CAPACITY = 8
+    STATUS_BAR_PERCENT_CAPACITY = 8,
+    STATUS_BAR_SLEEP_CAPACITY = 12
 };
 
 typedef struct StatusBarState {
@@ -40,6 +41,8 @@ typedef struct StatusBarState {
     bool charging;
     bool hide_percent;
     StatusPowerMode power_mode;
+    bool sleep_timer;
+    uint32_t sleep_seconds;
 } StatusBarState;
 
 Rect status_bar_playback_area(const Theme *theme);
@@ -49,6 +52,8 @@ Rect status_bar_repeat_icon_area(const Theme *theme, StatusBarState state);
 Rect status_bar_battery_area(const Theme *theme);
 int status_bar_battery_fill_width(uint8_t percent, int inner_width);
 void status_bar_percent_text(uint8_t percent, char *text, size_t capacity);
+void status_bar_sleep_text(uint32_t seconds, char *text, size_t capacity);
+Rect status_bar_sleep_area(const Theme *theme, const char *text);
 Rect status_bar_bolt_area(const Theme *theme);
 Rect status_bar_percent_area(const Theme *theme, const char *text, bool charging);
 Rect status_bar_power_area(const Theme *theme, StatusBarState state);

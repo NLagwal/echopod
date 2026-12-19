@@ -1134,6 +1134,15 @@ static StatusRepeat repeat_of(RepeatMode repeat)
                                   : STATUS_REPEAT_OFF;
 }
 
+static uint32_t sleep_seconds_left(uint32_t now_ms)
+{
+    if (!app.power.sleep_timer_active) {
+        return 0;
+    }
+    int32_t remaining = (int32_t)(app.power.sleep_deadline_ms - now_ms);
+    return remaining > 0 ? (uint32_t)(remaining + 999) / 1000u : 0;
+}
+
 static StatusBarState current_status_bar(void)
 {
     HalBattery battery = hal_power_battery();
@@ -1151,6 +1160,8 @@ static StatusBarState current_status_bar(void)
                       : app.effective_power_mode == POWER_MODE_MAX_PERFORMANCE
                           ? STATUS_POWER_PERFORMANCE
                           : STATUS_POWER_NORMAL,
+        .sleep_timer = app.power.sleep_timer_active,
+        .sleep_seconds = sleep_seconds_left(hal_clock_milliseconds()),
     };
 }
 
@@ -1202,7 +1213,8 @@ static bool status_bar_differs(const StatusBarState *first, const StatusBarState
            first->battery_known != second->battery_known ||
            first->battery_percent != second->battery_percent ||
            first->charging != second->charging || first->hide_percent != second->hide_percent ||
-           first->power_mode != second->power_mode;
+           first->power_mode != second->power_mode || first->sleep_timer != second->sleep_timer ||
+           first->sleep_seconds != second->sleep_seconds;
 }
 
 static void render_frame(void)
@@ -1277,6 +1289,11 @@ static void render_frame(void)
     }
     if (top_screen() == &app.screens.test_pattern.screen) {
         schedule_render(now_ms + IDLE_RENDER_MS);
+    }
+    if (app.display_on && app.power.sleep_timer_active) {
+        int32_t remaining = (int32_t)(app.power.sleep_deadline_ms - now_ms);
+        uint32_t wait = remaining > 0 ? (uint32_t)remaining % 1000u : 0;
+        schedule_render(now_ms + (wait == 0 ? 1000 : wait));
     }
     schedule_render(now_ms + BATTERY_REFRESH_MS);
     app.full_render = false;

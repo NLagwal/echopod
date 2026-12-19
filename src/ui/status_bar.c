@@ -103,6 +103,27 @@ static int percent_gap(const Theme *theme)
     return theme->metrics.padding / 2 > 0 ? theme->metrics.padding / 2 : 1;
 }
 
+void status_bar_sleep_text(uint32_t seconds, char *text, size_t capacity)
+{
+    uint32_t minutes = seconds / 60u;
+    uint32_t rest = seconds % 60u;
+    StringBuilder builder = string_builder_make(text, capacity);
+    string_builder_append_unsigned(&builder, minutes);
+    string_builder_append_char(&builder, ':');
+    if (rest < 10u) {
+        string_builder_append_char(&builder, '0');
+    }
+    string_builder_append_unsigned(&builder, rest);
+}
+
+Rect status_bar_sleep_area(const Theme *theme, const char *text)
+{
+    Rect repeat = status_bar_repeat_area(theme);
+    int width = text_width(status_font(theme), text);
+    return (Rect){repeat.x + repeat.width + percent_gap(theme), icon_top(theme), width,
+                  theme->metrics.status_icon_size};
+}
+
 Rect status_bar_bolt_area(const Theme *theme)
 {
     Rect battery = status_bar_battery_area(theme);
@@ -256,4 +277,12 @@ void status_bar_draw(Canvas *canvas, const Theme *theme, StatusBarState state)
         }
     }
     draw_power_mode(canvas, theme, state);
+    if (state.sleep_timer) {
+        char text[STATUS_BAR_SLEEP_CAPACITY];
+        status_bar_sleep_text(state.sleep_seconds, text, sizeof text);
+        const Font *font = status_font(theme);
+        Rect area = status_bar_sleep_area(theme, text);
+        label_draw(canvas, (TextStyle){.font = font, .color = theme->colors->header_text},
+                   (Label){.area = label_centered_area(font, area, text), .text = text});
+    }
 }

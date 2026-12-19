@@ -3824,6 +3824,21 @@ static void the_status_bar_shows_the_active_power_mode(void)
     CHECK(memcmp(battery_saver, max_performance, (size_t)count * sizeof normal[0]) != 0);
 }
 
+static void the_sleep_countdown_is_formatted_beside_the_mode_icons(void)
+{
+    char text[STATUS_BAR_SLEEP_CAPACITY];
+    status_bar_sleep_text(15 * 60, text, sizeof text);
+    CHECK(strcmp("15:00", text) == 0);
+    status_bar_sleep_text(59, text, sizeof text);
+    CHECK(strcmp("0:59", text) == 0);
+    status_bar_sleep_text(120 * 60, text, sizeof text);
+    CHECK(strcmp("120:00", text) == 0);
+    Rect sleep = status_bar_sleep_area(&DEFAULT_THEME, text);
+    Rect repeat = status_bar_repeat_area(&DEFAULT_THEME);
+    CHECK(sleep.x >= repeat.x + repeat.width);
+    CHECK(sleep.width > 0);
+}
+
 static void repeat_takes_the_shuffle_slot_while_shuffle_is_off(void)
 {
     Rect shuffle = status_bar_shuffle_area(&DEFAULT_THEME);
@@ -4574,6 +4589,7 @@ int main(void)
         TEST_CASE(connecting_writes_the_scrobbler_log_while_the_history_is_on),
         TEST_CASE(the_status_bar_shows_shuffle_and_repeat_only_when_the_setting_is_on),
         TEST_CASE(the_status_bar_shows_the_active_power_mode),
+        TEST_CASE(the_sleep_countdown_is_formatted_beside_the_mode_icons),
         TEST_CASE(repeat_takes_the_shuffle_slot_while_shuffle_is_off),
         TEST_CASE(the_listen_history_has_no_time_while_the_clock_predates_the_firmware),
         TEST_CASE(back_leaves_a_setting_then_its_group_then_settings),
