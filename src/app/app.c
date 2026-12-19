@@ -1136,6 +1136,10 @@ static StatusBarState current_status_bar(void)
         .battery_percent = battery.percent,
         .charging = battery.charging,
         .hide_percent = app.settings.settings.options[OPTION_BATTERY] != 0,
+        .power_mode = app.effective_power_mode == POWER_MODE_BATTERY_SAVER ? STATUS_POWER_SAVER
+                      : app.effective_power_mode == POWER_MODE_MAX_PERFORMANCE
+                          ? STATUS_POWER_PERFORMANCE
+                          : STATUS_POWER_NORMAL,
     };
 }
 
@@ -1186,7 +1190,8 @@ static bool status_bar_differs(const StatusBarState *first, const StatusBarState
            first->shuffle != second->shuffle || first->repeat != second->repeat ||
            first->battery_known != second->battery_known ||
            first->battery_percent != second->battery_percent ||
-           first->charging != second->charging || first->hide_percent != second->hide_percent;
+           first->charging != second->charging || first->hide_percent != second->hide_percent ||
+           first->power_mode != second->power_mode;
 }
 
 static void render_frame(void)

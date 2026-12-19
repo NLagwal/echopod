@@ -119,6 +119,49 @@ Rect status_bar_percent_area(const Theme *theme, const char *text, bool charging
     return (Rect){beside.x - percent_gap(theme) - width, beside.y, width, beside.height};
 }
 
+static const char POWER_SAVER_MARK[] = "\xE2\x96\xBC";
+static const char POWER_MAX_MARK[] = "\xE2\x96\xB2";
+
+static int right_cluster_left(const Theme *theme, StatusBarState state)
+{
+    if (state.battery_known && !state.hide_percent) {
+        char text[STATUS_BAR_PERCENT_CAPACITY];
+        status_bar_percent_text(state.battery_percent, text, sizeof text);
+        return status_bar_percent_area(theme, text, state.charging).x;
+    }
+    if (state.battery_known && state.charging) {
+        return status_bar_bolt_area(theme).x;
+    }
+    return status_bar_battery_area(theme).x;
+}
+
+Rect status_bar_power_area(const Theme *theme, StatusBarState state)
+{
+    int left = right_cluster_left(theme, state);
+    return (Rect){left - percent_gap(theme) - MODE_ICON_WIDTH, icon_top(theme), MODE_ICON_WIDTH,
+                  theme->metrics.status_icon_size};
+}
+
+static void draw_power_mode(Canvas *canvas, const Theme *theme, StatusBarState state)
+{
+    const char *text = NULL;
+    Color color = theme->colors->header_text;
+    if (state.power_mode == STATUS_POWER_SAVER) {
+        text = POWER_SAVER_MARK;
+        color = theme->colors->success;
+    } else if (state.power_mode == STATUS_POWER_PERFORMANCE) {
+        text = POWER_MAX_MARK;
+        color = theme->colors->danger;
+    }
+    if (text == NULL) {
+        return;
+    }
+    const Font *font = status_font(theme);
+    Rect area = status_bar_power_area(theme, state);
+    TextStyle style = {.font = font, .color = color};
+    label_draw(canvas, style, (Label){.area = label_centered_area(font, area, text), .text = text});
+}
+
 static void draw_percent(Canvas *canvas, const Theme *theme, uint8_t percent, bool charging)
 {
     char text[STATUS_BAR_PERCENT_CAPACITY];
@@ -212,4 +255,5 @@ void status_bar_draw(Canvas *canvas, const Theme *theme, StatusBarState state)
             draw_percent(canvas, theme, state.battery_percent, state.charging);
         }
     }
+    draw_power_mode(canvas, theme, state);
 }

@@ -3709,6 +3709,50 @@ static void the_status_bar_shows_shuffle_and_repeat_only_when_the_setting_is_on(
     CHECK(area_has_color(repeat, DEFAULT_THEME.colors->header_text));
 }
 
+static void start_app_with_power_mode(PowerMode mode)
+{
+    static uint8_t mode_settings[SETTINGS_FILE_SIZE];
+    Settings settings = settings_defaults();
+    settings.power_mode = mode;
+    settings_encode(&settings, mode_settings);
+    fake_hal_reset();
+    fake_hal_add_file("/.echo/settings.bin", mode_settings, sizeof mode_settings);
+    now_ms = START_MS;
+    fake_hal_set_milliseconds(now_ms);
+    launch();
+    step();
+}
+
+static void snapshot_pixels(Rect area, Color *pixels)
+{
+    int index = 0;
+    for (int y = area.y; y < area.y + area.height; y++) {
+        for (int x = area.x; x < area.x + area.width; x++) {
+            pixels[index++] = fake_hal_pixel(x, y);
+        }
+    }
+}
+
+static void the_status_bar_shows_the_active_power_mode(void)
+{
+    StatusBarState saver = {.power_mode = STATUS_POWER_SAVER};
+    Rect area = status_bar_power_area(&DEFAULT_THEME, saver);
+    Color normal[200];
+    Color battery_saver[200];
+    Color max_performance[200];
+    int count = area.width * area.height;
+    CHECK(count <= (int)(sizeof normal / sizeof normal[0]));
+    start_app_with_power_mode(POWER_MODE_NORMAL);
+    snapshot_pixels(area, normal);
+    start_app_with_power_mode(POWER_MODE_BATTERY_SAVER);
+    snapshot_pixels(area, battery_saver);
+    CHECK(memcmp(normal, battery_saver, (size_t)count * sizeof normal[0]) != 0);
+    start_app_with_power_mode(POWER_MODE_MAX_PERFORMANCE);
+    snapshot_pixels(area, max_performance);
+    CHECK(memcmp(normal, max_performance, (size_t)count * sizeof normal[0]) != 0);
+    CHECK(memcmp(battery_saver, max_performance, (size_t)count * sizeof normal[0]) != 0);
+}
+
 static void repeat_takes_the_shuffle_slot_while_shuffle_is_off(void)
 {
     Rect shuffle = status_bar_shuffle_area(&DEFAULT_THEME);
@@ -4455,6 +4499,7 @@ int main(void)
         TEST_CASE(a_listen_history_turned_off_records_nothing),
         TEST_CASE(connecting_writes_the_scrobbler_log_while_the_history_is_on),
         TEST_CASE(the_status_bar_shows_shuffle_and_repeat_only_when_the_setting_is_on),
+        TEST_CASE(the_status_bar_shows_the_active_power_mode),
         TEST_CASE(repeat_takes_the_shuffle_slot_while_shuffle_is_off),
         TEST_CASE(the_listen_history_has_no_time_while_the_clock_predates_the_firmware),
         TEST_CASE(back_leaves_a_setting_then_its_group_then_settings),

@@ -45,7 +45,7 @@ static void each_font_has_its_own_accents(void)
 
 static void library_symbols_come_from_the_packs(void)
 {
-    const uint32_t symbols[] = {0x02BC, 0x266D, 0x29F8};
+    const uint32_t symbols[] = {0x02BC, 0x25B2, 0x25BC, 0x266D, 0x29F8};
     for (size_t font = 0; font < FONT_COUNT; font++) {
         for (size_t index = 0; index < sizeof symbols / sizeof symbols[0]; index++) {
             const Glyph *glyph = font_find_glyph(ALL_FONTS[font], symbols[index]);

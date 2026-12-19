@@ -282,14 +282,6 @@ static ScreenAction open_power_modes(void *context)
     PowerModesScreen *modes = context;
     return menu_open_screen(&modes->screen);
 }
-
-static const char *power_modes_value(const void *context)
-{
-    const PowerModesScreen *modes = context;
-    return power_mode_name(modes->config.effective_mode != NULL
-                               ? *modes->config.effective_mode
-                               : modes->config.store->settings.power_mode);
-}
 #endif
 
 static void build_home(AppScreens *screens, AppScreensContext context)
@@ -309,7 +301,6 @@ static void build_home(AppScreens *screens, AppScreensContext context)
     screens->home_items[5] = (MenuItem){.label = i18n_text(STR_POWER_MODES_TITLE),
                                         .select = open_power_modes,
                                         .context = &screens->power_modes,
-                                        .value = power_modes_value,
                                         .opens = true};
 #else
     screens->home_items[5] =
