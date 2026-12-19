@@ -680,6 +680,7 @@ static void follow_queue(void)
 bool hal_audio_play(const char *path, uint32_t start_ms, uint32_t token)
 {
     ensure_engine();
+    resume_after_clock_change = false;
     resting = false;
     deferred = false;
     stop_tone();
@@ -1170,10 +1171,10 @@ const char *board_audio_current_path(void)
 
 void board_audio_before_clock_change(void)
 {
-    resume_after_clock_change = false;
     if (!board_core1_streaming()) {
         return;
     }
+    resume_after_clock_change = false;
     if (engine_ready && transferring) {
         HalAudioStatus status = hal_audio_status();
         resume_after_clock_change = status.state != HAL_AUDIO_STOPPED;
@@ -1196,6 +1197,7 @@ void board_audio_after_clock_change(void)
 
 void board_audio_shut_down(void)
 {
+    resume_after_clock_change = false;
     resting = false;
     deferred = false;
     if (engine_ready) {

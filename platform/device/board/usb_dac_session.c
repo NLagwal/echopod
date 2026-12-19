@@ -48,10 +48,6 @@ static void receive_stream(const uint8_t *bytes, uint32_t length)
 {
     if (receiving) {
         last_packet_ms = hal_clock_milliseconds();
-        usb_audio_sink_set_frame_mask(&sink, port.device.speed == USB_SPEED_HIGH
-                                                 ? USB_AUDIO_SINK_FRAME_MASK_HS
-                                                 : USB_AUDIO_SINK_FRAME_MASK_FS);
-        usb_audio_sink_count_frame(&sink, port.packet_frame);
         usb_audio_sink_write(&sink, bytes, length, board_audio_stream_consumed());
     }
 }
@@ -169,6 +165,7 @@ static void stop_output(void)
         board_audio_stream_pause();
         playing = false;
     }
+    usb_port_audio_forget_timing(&port);
     usb_audio_sink_start(&sink, audio.rate, usb_audio_sample_bytes(&audio));
 }
 
@@ -303,6 +300,7 @@ static void serve(void)
     while (usb_vbus_present() && !user_left()) {
         dim_when_idle();
         serve_usb();
+        sink.stats.missed = port.audio_missed;
         hal_audio_service();
         board_display_service();
         follow_host();

@@ -8,8 +8,6 @@ enum {
     RX_DRAIN_LIMIT = 32,
     ISO_MAX_PACKETS = 1023,
     ISO_MAX_XFER = 0x7FFFF,
-    FRAME_RESYNC_HS = 64,
-    FRAME_RESYNC_FS = 8,
     FRAME_MASK_FS = 0x7FF,
     FRAME_MASK_HS = 0x3FFF
 };
@@ -101,6 +99,52 @@ static bool streaming(const UsbPort *port)
     return port->audio != NULL && port->audio->alt != 0;
 }
 
+void usb_port_audio_forget_timing(UsbPort *port)
+{
+    port->audio_timing_ready = false;
+    port->audio_timing_started = false;
+    port->audio_frames = 0;
+    port->audio_packets = 0;
+}
+
+static void update_audio_frames(UsbPort *port)
+{
+    if (!streaming(port)) {
+        usb_port_audio_forget_timing(port);
+        return;
+    }
+    uint16_t mask = port->device.speed == USB_SPEED_HIGH ? FRAME_MASK_HS : FRAME_MASK_FS;
+    uint16_t now = (uint16_t)((read_register(DSTS) >> DSTS_FRAME_SHIFT) & mask);
+    if (!port->audio_timing_ready) {
+        port->audio_timing_ready = true;
+        port->audio_timing_started = false;
+        port->audio_frame_last = now;
+        port->audio_frames = 0;
+        port->audio_packets = 0;
+        return;
+    }
+    uint16_t delta = (uint16_t)((now - port->audio_frame_last) & mask);
+    if (delta != 0) {
+        port->audio_frame_last = now;
+        port->audio_frames += delta;
+        port->audio_timing_started = true;
+    }
+}
+
+static void account_audio_missed(UsbPort *port)
+{
+    if (!port->audio_timing_started) {
+        return;
+    }
+    int32_t debt = (int32_t)port->audio_frames - (int32_t)port->audio_packets;
+    if (debt > 1) {
+        uint32_t missed = (uint32_t)(debt - 1);
+        if (missed > port->audio_missed) {
+            port->audio_missed = missed;
+        }
+    }
+}
+
 static void start_stream(UsbPort *port)
 {
     if (port->audio == NULL) {
@@ -129,6 +173,8 @@ static void start_stream(UsbPort *port)
     write_register(endpoint + 0x08u, EP_INT_ALL);
     write_register(endpoint, packet | EP_ISO_ACTIVE);
     arm_iso_out(port);
+    usb_port_audio_forget_timing(port);
+    port->audio_missed = 0;
 }
 
 static void handle_incomplete_iso(void)
@@ -314,29 +360,6 @@ static void read_fifo(uint32_t *words, uint32_t capacity_words, uint32_t bytes)
     }
 }
 
-static bool rx_has_data(void)
-{
-    if ((read_register(GINTSTS) & GINT_RX_LEVEL) == 0) {
-        return false;
-    }
-    uint32_t status = read_register(GRXSTSR);
-    uint32_t type = (status >> RX_STATUS_TYPE_SHIFT) & RX_STATUS_TYPE_MASK;
-    return type == PACKET_OUT_DATA || type == PACKET_SETUP_DATA;
-}
-
-static uint16_t packet_frame(const UsbPort *port, uint16_t now, bool more)
-{
-    uint16_t mask = port->device.speed == USB_SPEED_HIGH ? FRAME_MASK_HS : FRAME_MASK_FS;
-    uint16_t window = port->device.speed == USB_SPEED_HIGH ? FRAME_RESYNC_HS : FRAME_RESYNC_FS;
-    now = (uint16_t)(now & mask);
-    if (!more) {
-        return now;
-    }
-    uint16_t expected = (uint16_t)((port->packet_frame + 1u) & mask);
-    uint16_t gap = (uint16_t)((now - expected) & mask);
-    return gap > window ? now : expected;
-}
-
 static void handle_receive(UsbPort *port)
 {
     for (int drained = 0; drained < RX_DRAIN_LIMIT; drained++) {
@@ -355,10 +378,9 @@ static void handle_receive(UsbPort *port)
             port->setup_pending = true;
         } else if (type == PACKET_OUT_DATA) {
             read_fifo(port->out_packet, sizeof port->out_packet / 4, count);
-            uint16_t now = (uint16_t)((read_register(DSTS) >> DSTS_FRAME_SHIFT) & DSTS_FRAME_MASK);
-            port->packet_frame = port->audio != NULL && endpoint == BULK_ENDPOINT
-                                     ? packet_frame(port, now, rx_has_data())
-                                     : now;
+            if (port->audio != NULL && endpoint == BULK_ENDPOINT && port->audio_timing_started) {
+                port->audio_packets++;
+            }
             uint32_t capacity = sizeof port->out_packet;
             deliver(port, endpoint, count < capacity ? count : capacity);
         }
@@ -484,6 +506,9 @@ static void take_speed(UsbPort *port)
 
 void usb_poll(UsbPort *port)
 {
+    if (port->audio != NULL) {
+        update_audio_frames(port);
+    }
     uint32_t events = read_register(GINTSTS);
     if ((events & GINT_USB_RESET) != 0) {
         handle_reset(port);
@@ -506,6 +531,9 @@ void usb_poll(UsbPort *port)
         handle_incomplete_iso();
     }
     pump_bulk_in(port);
+    if (port->audio != NULL) {
+        account_audio_missed(port);
+    }
 }
 
 bool usb_reply_pending(const UsbPort *port)
