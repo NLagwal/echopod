@@ -8,7 +8,9 @@
 enum {
     USB_AUDIO_SINK_MUTED = 0xFF,
     USB_AUDIO_SINK_UNITY_GAIN = 1 << 24,
-    USB_AUDIO_SINK_FRAME_MASK = 0x7FF
+    USB_AUDIO_SINK_FRAME_MASK = 0x7FF,
+    USB_AUDIO_SINK_FRAME_MASK_FS = 0x7FF,
+    USB_AUDIO_SINK_FRAME_MASK_HS = 0x3FFF
 };
 
 typedef struct UsbAudioSinkStats {
@@ -26,6 +28,7 @@ typedef struct UsbAudioSink {
     uint32_t cleared;
     uint32_t target;
     uint32_t guard;
+    uint16_t frame_mask;
     uint8_t sample_bytes;
     bool playing;
     bool frame_known;
@@ -40,6 +43,7 @@ void usb_audio_sink_init(UsbAudioSink *sink, uint32_t *ring, uint32_t ring_frame
 void usb_audio_sink_start(UsbAudioSink *sink, uint32_t rate, uint8_t sample_bytes);
 void usb_audio_sink_set_playing(UsbAudioSink *sink, bool playing);
 void usb_audio_sink_set_attenuation(UsbAudioSink *sink, uint8_t half_decibels);
+void usb_audio_sink_set_frame_mask(UsbAudioSink *sink, uint16_t mask);
 int32_t usb_audio_sink_gain_for(uint8_t half_decibels);
 void usb_audio_sink_write(UsbAudioSink *sink, const uint8_t *bytes, uint32_t length,
                           uint32_t consumed);

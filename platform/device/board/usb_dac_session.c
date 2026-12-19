@@ -8,6 +8,7 @@
 #include "core/string_builder.h"
 #include "device/usb_audio.h"
 #include "device/usb_audio_sink.h"
+#include "device/usb_fallback.h"
 #include "hal/audio.h"
 #include "hal/clock.h"
 #include "hal/display.h"
@@ -34,6 +35,7 @@ static UsbShared *shared;
 static UsbPort port;
 static UsbAudio audio;
 static UsbAudioSink sink;
+static UsbFallback fallback;
 static uint32_t open_rate;
 static uint32_t last_packet_ms;
 static bool receiving;
@@ -47,10 +49,15 @@ static uint8_t reports[REPORT_QUEUE_CAPACITY];
 static uint8_t report_start;
 static uint8_t report_count;
 
+static void stop_output(void);
+
 static void receive_stream(const uint8_t *bytes, uint32_t length)
 {
     if (receiving) {
         last_packet_ms = hal_clock_milliseconds();
+        usb_audio_sink_set_frame_mask(&sink, port.device.speed == USB_SPEED_HIGH
+                                                 ? USB_AUDIO_SINK_FRAME_MASK_HS
+                                                 : USB_AUDIO_SINK_FRAME_MASK_FS);
         usb_audio_sink_count_frame(&sink, port.packet_frame);
         usb_audio_sink_write(&sink, bytes, length, board_audio_stream_consumed());
     }
@@ -61,6 +68,24 @@ static void serve_usb(void)
     for (int poll = 0; poll < POLLS_PER_SERVICE; poll++) {
         usb_poll(&port);
     }
+}
+
+static void fall_back_to_full_speed(void)
+{
+    shared->high_speed_failed = true;
+    shared->link.high_speed_allowed = false;
+    port.link.high_speed_allowed = false;
+    port.configured = false;
+    port.in_busy = false;
+    port.report_busy = false;
+    port.setup_pending = false;
+    port.control_out_pending = false;
+    port.device.configuration = 0;
+    usb_device_allow_high_speed(&port.device, false);
+    usb_audio_reset(&audio);
+    receiving = false;
+    stop_output();
+    usb_port_connect(&port);
 }
 
 static void number_text(char *text, size_t capacity, uint32_t value)
@@ -319,6 +344,11 @@ static void serve(void)
         keep_output();
         send_reports();
         refresh_state();
+        if (usb_fallback_due(&fallback,
+                             port.configured && (audio.host_active || audio.alt != 0 || receiving),
+                             hal_clock_milliseconds())) {
+            fall_back_to_full_speed();
+        }
     }
     light_screen(true);
     app_dac_keys_stop();
@@ -338,6 +368,7 @@ static void start_session(void)
                      .audio = &audio,
                      .receive_stream = receive_stream};
     usb_audio_init(&audio, &port.device);
+    usb_device_allow_high_speed(&port.device, port.link.high_speed_allowed);
     if (!shared->dac_volume_known) {
         shared->dac_volume = (uint8_t)SETTINGS_DEFAULT_DAC_VOLUME;
     }
@@ -353,6 +384,7 @@ void usb_dac_session(UsbShared *state)
     uint8_t starting_volume = shared->dac_volume;
     if (usb_wait_for_host(&port, HOST_TIMEOUT_MS)) {
         show_state();
+        usb_fallback_start(&fallback, port.link.high_speed_allowed, hal_clock_milliseconds());
         serve();
     }
     receiving = false;

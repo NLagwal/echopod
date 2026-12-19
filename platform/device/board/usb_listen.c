@@ -35,7 +35,7 @@ bool usb_session_listen(void)
 
 bool usb_dac_session_listen(void)
 {
-    shared.link = (UsbLink){.high_speed_allowed = false};
+    shared.link = (UsbLink){.high_speed_allowed = !shared.high_speed_failed};
     usb_power_up();
     if (usb_connect(&shared.link)) {
         return true;

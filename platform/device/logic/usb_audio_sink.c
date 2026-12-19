@@ -22,8 +22,18 @@ static const uint32_t HALF_DECIBEL_GAINS[HALF_DECIBELS_PER_DECADE] = {
 
 void usb_audio_sink_init(UsbAudioSink *sink, uint32_t *ring, uint32_t ring_frames)
 {
-    *sink = (UsbAudioSink){
-        .ring = ring, .ring_frames = ring_frames, .gain_target = USB_AUDIO_SINK_UNITY_GAIN};
+    *sink = (UsbAudioSink){.ring = ring,
+                           .ring_frames = ring_frames,
+                           .frame_mask = USB_AUDIO_SINK_FRAME_MASK_FS,
+                           .gain_target = USB_AUDIO_SINK_UNITY_GAIN};
+}
+
+void usb_audio_sink_set_frame_mask(UsbAudioSink *sink, uint16_t mask)
+{
+    if (sink->frame_mask != mask) {
+        sink->frame_mask = mask;
+        sink->frame_known = false;
+    }
 }
 
 void usb_audio_sink_start(UsbAudioSink *sink, uint32_t rate, uint8_t sample_bytes)
@@ -65,7 +75,7 @@ void usb_audio_sink_set_attenuation(UsbAudioSink *sink, uint8_t half_decibels)
 
 void usb_audio_sink_count_frame(UsbAudioSink *sink, uint16_t frame)
 {
-    uint16_t step = (uint16_t)(frame - sink->last_frame) & USB_AUDIO_SINK_FRAME_MASK;
+    uint16_t step = (uint16_t)(frame - sink->last_frame) & sink->frame_mask;
     if (sink->frame_known && sink->playing && step > 1) {
         sink->stats.missed += (uint32_t)step - 1u;
     }

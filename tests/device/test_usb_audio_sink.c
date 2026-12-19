@@ -10,10 +10,14 @@ enum {
     RAMP_FRAMES = 2000,
     SIX_DECIBELS = 12,
     TWENTY_DECIBELS = 40,
-    FULL_SCALE = 0x7FFFFF00
+    FULL_SCALE = 0x7FFFFF00,
+    HIGH_RING_FRAMES = 16000,
+    HIGH_RATE = 192000,
+    HIGH_PACKET_FRAMES = HIGH_RATE / 8000
 };
 
 static uint32_t ring[RING_FRAMES * 2];
+static uint32_t high_ring[HIGH_RING_FRAMES * 2];
 
 static UsbAudioSink started_sink(uint8_t sample_bytes)
 {
@@ -339,6 +343,77 @@ static void a_restart_forgets_the_last_frame_number(void)
     CHECK_EQUAL(0, sink.stats.missed);
 }
 
+static void thirty_two_bit_samples_go_straight_into_the_ring(void)
+{
+    UsbAudioSink sink = started_sink(4);
+    static const uint8_t bytes[] = {0x78, 0x56, 0x34, 0x12, 0xEF, 0xCD, 0xAB, 0x89};
+    usb_audio_sink_write(&sink, bytes, sizeof bytes, 0);
+    CHECK_EQUAL(0x12345678u, ring[0]);
+    CHECK_EQUAL(0x89ABCDEFu, ring[1]);
+    CHECK_EQUAL(1, sink.written);
+}
+
+static void thirty_two_bit_samples_scale_with_sign(void)
+{
+    UsbAudioSink sink = started_sink(4);
+    sink.gain = usb_audio_sink_gain_for(TWENTY_DECIBELS);
+    static const uint8_t bytes[] = {0xFF, 0xFF, 0xFF, 0x7F, 0x00, 0x00, 0x00, 0x80};
+    usb_audio_sink_write(&sink, bytes, sizeof bytes, 0);
+    int32_t left = (int32_t)ring[0];
+    int32_t right = (int32_t)ring[1];
+    int32_t tenth = 214748364;
+    CHECK(left < tenth + 0x1000000);
+    CHECK(left > tenth - 0x1000000);
+    CHECK(right < -tenth + 0x1000000);
+    CHECK(right > -tenth - 0x1000000);
+}
+
+static void a_high_rate_32_bit_stream_primes_after_twenty_milliseconds(void)
+{
+    UsbAudioSink sink;
+    usb_audio_sink_init(&sink, high_ring, HIGH_RING_FRAMES);
+    usb_audio_sink_start(&sink, HIGH_RATE, 4);
+    sink.gain = UNITY;
+    uint8_t packet[HIGH_PACKET_FRAMES * 8];
+    for (uint32_t index = 0; index < sizeof packet; index++) {
+        packet[index] = (uint8_t)index;
+    }
+    uint32_t target_packets = HIGH_RATE / 50 / HIGH_PACKET_FRAMES;
+    for (uint32_t index = 0; index < target_packets - 1; index++) {
+        usb_audio_sink_write(&sink, packet, sizeof packet, 0);
+    }
+    CHECK_EQUAL(target_packets - 1, sink.stats.packets);
+    CHECK(!usb_audio_sink_primed(&sink));
+    usb_audio_sink_write(&sink, packet, sizeof packet, 0);
+    CHECK(usb_audio_sink_primed(&sink));
+    CHECK_EQUAL(0, sink.stats.realigned);
+}
+
+static void high_speed_frame_numbers_wrap_after_16383_without_a_miss(void)
+{
+    UsbAudioSink sink = started_sink(2);
+    usb_audio_sink_set_frame_mask(&sink, USB_AUDIO_SINK_FRAME_MASK_HS);
+    usb_audio_sink_set_playing(&sink, true);
+    for (uint16_t frame = 16376; frame < 16396; frame++) {
+        usb_audio_sink_count_frame(&sink, (uint16_t)(frame & USB_AUDIO_SINK_FRAME_MASK_HS));
+    }
+    CHECK_EQUAL(0, sink.stats.missed);
+    usb_audio_sink_count_frame(&sink, 12);
+    CHECK_EQUAL(0, sink.stats.missed);
+    usb_audio_sink_count_frame(&sink, 15);
+    CHECK_EQUAL(2, sink.stats.missed);
+}
+
+static void changing_the_frame_mask_forgets_the_last_frame(void)
+{
+    UsbAudioSink sink = started_sink(2);
+    usb_audio_sink_set_playing(&sink, true);
+    usb_audio_sink_count_frame(&sink, 5);
+    usb_audio_sink_set_frame_mask(&sink, USB_AUDIO_SINK_FRAME_MASK_HS);
+    usb_audio_sink_count_frame(&sink, 16380);
+    CHECK_EQUAL(0, sink.stats.missed);
+}
+
 int main(void)
 {
     static const TestCase cases[] = {
@@ -365,6 +440,11 @@ int main(void)
         TEST_CASE(only_gaps_in_the_frame_numbers_while_playing_count_as_missed),
         TEST_CASE(full_speed_frame_numbers_wrap_after_2047_without_a_miss),
         TEST_CASE(a_restart_forgets_the_last_frame_number),
+        TEST_CASE(thirty_two_bit_samples_go_straight_into_the_ring),
+        TEST_CASE(thirty_two_bit_samples_scale_with_sign),
+        TEST_CASE(a_high_rate_32_bit_stream_primes_after_twenty_milliseconds),
+        TEST_CASE(high_speed_frame_numbers_wrap_after_16383_without_a_miss),
+        TEST_CASE(changing_the_frame_mask_forgets_the_last_frame),
     };
     return test_run_all(cases, TEST_CASE_COUNT(cases));
 }

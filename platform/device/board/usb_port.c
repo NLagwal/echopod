@@ -4,6 +4,18 @@
 #include "usb.h"
 #include "usb_registers.h"
 
+enum {
+    RX_DRAIN_LIMIT = 32,
+    ISO_MAX_PACKETS = 1023,
+    ISO_MAX_XFER = 0x7FFFF,
+    FRAME_RESYNC_HS = 64,
+    FRAME_RESYNC_FS = 8,
+    FRAME_MASK_FS = 0x7FF,
+    FRAME_MASK_HS = 0x3FFF
+};
+
+static void take_speed(UsbPort *port);
+
 static void arm_setup(void)
 {
     write_register(out_control(0) + 0x10u, EP0_OUT_SETUP_SIZE);
@@ -66,11 +78,20 @@ static uint32_t next_frame_parity(void)
     return (read_register(DSTS) & DSTS_ODD_FRAME) != 0 ? EP_SET_EVEN_FRAME : EP_SET_ODD_FRAME;
 }
 
-static void arm_iso_out(void)
+static void arm_iso_out(UsbPort *port)
 {
-    uint32_t packet = USB_AUDIO_MAX_PACKET;
+    uint32_t packet = usb_audio_endpoint_packet(port->audio, port->audio->alt);
+    if (packet == 0) {
+        return;
+    }
+    uint32_t packets = 1;
+    if (port->device.speed == USB_SPEED_HIGH) {
+        packets = ISO_MAX_XFER / packet;
+        packets = packets < ISO_MAX_PACKETS ? packets : ISO_MAX_PACKETS;
+    }
+    uint32_t size = packets * packet;
     uint32_t control = read_register(out_control(BULK_ENDPOINT)) & ~EP_MAX_PACKET_MASK;
-    write_register(out_control(BULK_ENDPOINT) + 0x10u, ONE_PACKET | packet);
+    write_register(out_control(BULK_ENDPOINT) + 0x10u, (packets << PACKET_COUNT_SHIFT) | size);
     write_register(out_control(BULK_ENDPOINT),
                    control | packet | EP_ENABLE | EP_CLEAR_NAK | next_frame_parity());
 }
@@ -80,11 +101,34 @@ static bool streaming(const UsbPort *port)
     return port->audio != NULL && port->audio->alt != 0;
 }
 
-static void start_stream(const UsbPort *port)
+static void start_stream(UsbPort *port)
 {
-    if (streaming(port) && (read_register(out_control(BULK_ENDPOINT)) & EP_ENABLE) == 0) {
-        arm_iso_out();
+    if (port->audio == NULL) {
+        return;
     }
+    uint32_t endpoint = out_control(BULK_ENDPOINT);
+    if (!streaming(port)) {
+        write_register(endpoint, EP_IDLE_CONTROL);
+        write_register(endpoint + 0x08u, EP_INT_ALL);
+        return;
+    }
+    uint32_t packet = usb_audio_endpoint_packet(port->audio, port->audio->alt);
+    if (packet == 0) {
+        return;
+    }
+    uint32_t control = read_register(endpoint);
+    if ((control & EP_ENABLE) != 0) {
+        write_register(endpoint, EP_IDLE_CONTROL);
+        uint32_t start = hal_clock_milliseconds();
+        while ((read_register(endpoint) & EP_ENABLE) != 0) {
+            if (hal_clock_milliseconds() - start > SPACE_TIMEOUT_MS) {
+                break;
+            }
+        }
+    }
+    write_register(endpoint + 0x08u, EP_INT_ALL);
+    write_register(endpoint, packet | EP_ISO_ACTIVE);
+    arm_iso_out(port);
 }
 
 static void handle_incomplete_iso(void)
@@ -134,6 +178,7 @@ static void handle_reset(UsbPort *port)
     if (port->audio != NULL) {
         usb_audio_reset(port->audio);
     }
+    take_speed(port);
     arm_setup();
     write_register(GINTSTS, GINT_USB_RESET);
 }
@@ -159,7 +204,8 @@ static void activate_endpoints(const UsbPort *port)
         }
         return;
     }
-    write_register(out_control(BULK_ENDPOINT), USB_AUDIO_MAX_PACKET | EP_ISO_ACTIVE);
+    uint32_t packet = usb_audio_endpoint_packet(port->audio, 1);
+    write_register(out_control(BULK_ENDPOINT), packet | EP_ISO_ACTIVE);
     uint32_t tx_fifo = port->link.dedicated_fifos ? 1u << EP_TX_FIFO_SHIFT : 0;
     write_register(in_control(HID_ENDPOINT), USB_HID_PACKET_SIZE | tx_fifo | EP_INTERRUPT_ACTIVE);
     set_bits(DAINTMSK, DAINT_EP1 | DAINT_EP2_IN);
@@ -268,21 +314,54 @@ static void read_fifo(uint32_t *words, uint32_t capacity_words, uint32_t bytes)
     }
 }
 
+static bool rx_has_data(void)
+{
+    if ((read_register(GINTSTS) & GINT_RX_LEVEL) == 0) {
+        return false;
+    }
+    uint32_t status = read_register(GRXSTSR);
+    uint32_t type = (status >> RX_STATUS_TYPE_SHIFT) & RX_STATUS_TYPE_MASK;
+    return type == PACKET_OUT_DATA || type == PACKET_SETUP_DATA;
+}
+
+static uint16_t packet_frame(const UsbPort *port, uint16_t now, bool more)
+{
+    uint16_t mask = port->device.speed == USB_SPEED_HIGH ? FRAME_MASK_HS : FRAME_MASK_FS;
+    uint16_t window = port->device.speed == USB_SPEED_HIGH ? FRAME_RESYNC_HS : FRAME_RESYNC_FS;
+    now = (uint16_t)(now & mask);
+    if (!more) {
+        return now;
+    }
+    uint16_t expected = (uint16_t)((port->packet_frame + 1u) & mask);
+    uint16_t gap = (uint16_t)((now - expected) & mask);
+    return gap > window ? now : expected;
+}
+
 static void handle_receive(UsbPort *port)
 {
-    uint32_t status = read_register(GRXSTSP);
-    uint32_t endpoint = status & RX_STATUS_ENDPOINT_MASK;
-    uint32_t count = (status >> RX_STATUS_COUNT_SHIFT) & RX_STATUS_COUNT_MASK;
-    uint32_t type = (status >> RX_STATUS_TYPE_SHIFT) & RX_STATUS_TYPE_MASK;
-    if (type == PACKET_SETUP_DATA) {
-        read_fifo(port->setup, sizeof port->setup / 4, count);
-        port->setup_pending = true;
-    } else if (type == PACKET_OUT_DATA) {
-        read_fifo(port->out_packet, sizeof port->out_packet / 4, count);
-        port->packet_frame =
-            (uint16_t)((read_register(DSTS) >> DSTS_FRAME_SHIFT) & DSTS_FRAME_MASK);
-        uint32_t capacity = sizeof port->out_packet;
-        deliver(port, endpoint, count < capacity ? count : capacity);
+    for (int drained = 0; drained < RX_DRAIN_LIMIT; drained++) {
+        if ((read_register(GINTSTS) & GINT_RX_LEVEL) == 0) {
+            break;
+        }
+        uint32_t status = read_register(GRXSTSP);
+        if (status == 0) {
+            break;
+        }
+        uint32_t endpoint = status & RX_STATUS_ENDPOINT_MASK;
+        uint32_t count = (status >> RX_STATUS_COUNT_SHIFT) & RX_STATUS_COUNT_MASK;
+        uint32_t type = (status >> RX_STATUS_TYPE_SHIFT) & RX_STATUS_TYPE_MASK;
+        if (type == PACKET_SETUP_DATA) {
+            read_fifo(port->setup, sizeof port->setup / 4, count);
+            port->setup_pending = true;
+        } else if (type == PACKET_OUT_DATA) {
+            read_fifo(port->out_packet, sizeof port->out_packet / 4, count);
+            uint16_t now = (uint16_t)((read_register(DSTS) >> DSTS_FRAME_SHIFT) & DSTS_FRAME_MASK);
+            port->packet_frame = port->audio != NULL && endpoint == BULK_ENDPOINT
+                                     ? packet_frame(port, now, rx_has_data())
+                                     : now;
+            uint32_t capacity = sizeof port->out_packet;
+            deliver(port, endpoint, count < capacity ? count : capacity);
+        }
     }
 }
 
@@ -303,7 +382,7 @@ static void handle_out_endpoints(UsbPort *port)
         if ((events & EP_INT_TRANSFER_DONE) != 0 && port->audio == NULL) {
             arm_bulk_out(port);
         } else if ((events & EP_INT_TRANSFER_DONE) != 0 && streaming(port)) {
-            arm_iso_out();
+            arm_iso_out(port);
         }
     }
 }
