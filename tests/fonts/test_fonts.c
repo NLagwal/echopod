@@ -39,6 +39,9 @@ static void control_characters_are_left_blank(void)
     for (size_t font = 0; font < FONT_COUNT; font++) {
         CHECK(font_find_glyph(ALL_FONTS[font], 0x1F) == NULL);
         CHECK(font_find_glyph(ALL_FONTS[font], 0x7F) == NULL);
+        CHECK(font_find_glyph(ALL_FONTS[font], 0x80) == NULL);
+        CHECK(font_find_glyph(ALL_FONTS[font], 0x85) == NULL);
+        CHECK(font_find_glyph(ALL_FONTS[font], 0x9F) == NULL);
     }
 }
 

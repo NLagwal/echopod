@@ -40,7 +40,7 @@ static bool owns(const Font *font, const Glyph *glyph)
 
 const Glyph *font_find_glyph(const Font *font, uint32_t codepoint)
 {
-    if (codepoint < 0x20u || codepoint == 0x7Fu) {
+    if (codepoint < 0x20u || (codepoint >= 0x7Fu && codepoint <= 0x9Fu)) {
         return NULL;
     }
     const Glyph *glyph = search(font, codepoint);

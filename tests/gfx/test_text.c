@@ -87,6 +87,16 @@ static void a_span_draws_only_its_bytes(void)
     CHECK_EQUAL(BACKGROUND, canvas_pixel_at(&canvas, 4, 1));
 }
 
+static void control_characters_take_no_space(void)
+{
+    CHECK_EQUAL(0, text_width(&TINY_FONT, "\x1F\x7F"));
+    CHECK_EQUAL(0, text_width(&TINY_FONT, "\xC2\x85"));
+    Canvas canvas = blank_canvas();
+    TextSpan with_nul = {.start = "A\0B", .byte_count = 3};
+    CHECK_EQUAL(7, text_draw_span(&canvas, INK_STYLE, (Point){0, 2}, with_nul));
+    CHECK_EQUAL(INK, canvas_pixel_at(&canvas, 1, 0));
+}
+
 static void a_scaled_glyph_is_centred_in_its_box(void)
 {
     Canvas canvas = blank_canvas();
@@ -113,6 +123,7 @@ int main(void)
         TEST_CASE(drawing_respects_the_clip),
         TEST_CASE(text_outside_the_canvas_changes_nothing),
         TEST_CASE(a_span_draws_only_its_bytes),
+        TEST_CASE(control_characters_take_no_space),
     };
     return test_run_all(cases, TEST_CASE_COUNT(cases));
 }

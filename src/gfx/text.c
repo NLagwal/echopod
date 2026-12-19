@@ -75,7 +75,13 @@ int text_draw_span(Canvas *canvas, TextStyle style, Point pen, TextSpan span)
     const char *cursor = span.start;
     const char *end = span.start + span.byte_count;
     while (cursor < end) {
-        const Glyph *glyph = font_find_glyph(style.font, utf8_next(&cursor));
+        const char *before = cursor;
+        uint32_t codepoint = utf8_next(&cursor);
+        if (cursor == before) {
+            cursor++;
+            continue;
+        }
+        const Glyph *glyph = font_find_glyph(style.font, codepoint);
         if (glyph == NULL) {
             continue;
         }
