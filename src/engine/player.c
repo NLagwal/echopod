@@ -314,6 +314,8 @@ void player_init(Player *player, const Library *library)
     player->spoken = false;
     player->rewind_pause = REWIND_NONE;
     player->rewind_on_resume = true;
+    player->resume_on_replug = false;
+    player->unplugged_pause = false;
     player->paused_at_ms = 0;
     player->resume = (PlayerResume){.position_for = NULL, .context = NULL};
     become_idle(player);
@@ -363,9 +365,11 @@ void player_toggle_pause(Player *player)
         player->state = PLAYER_PAUSED;
         player->rewind_pause = REWIND_TIMED;
         player->paused_at_ms = hal_clock_milliseconds();
+        player->unplugged_pause = false;
         save_later(player);
         return;
     case PLAYER_PAUSED: {
+        player->unplugged_pause = false;
         uint32_t position = current_position(player);
         uint32_t back = rewind_due(player);
         uint32_t target = position > back ? position - back : 0;
@@ -660,9 +664,22 @@ static void follow_jack(Player *player)
 {
     HalAudioJack jack = hal_audio_jack();
     bool unplugged = player->jack != HAL_AUDIO_JACK_NONE && jack == HAL_AUDIO_JACK_NONE;
+    bool replugged = player->jack == HAL_AUDIO_JACK_NONE && jack != HAL_AUDIO_JACK_NONE;
     player->jack = jack;
-    if (unplugged && player->state == PLAYER_PLAYING) {
-        player_toggle_pause(player);
+    if (unplugged) {
+        if (player->state == PLAYER_PLAYING) {
+            player_toggle_pause(player);
+            player->unplugged_pause = true;
+        } else {
+            player->unplugged_pause = false;
+        }
+    } else if (replugged) {
+        bool resume =
+            player->resume_on_replug && player->unplugged_pause && player->state == PLAYER_PAUSED;
+        player->unplugged_pause = false;
+        if (resume) {
+            player_toggle_pause(player);
+        }
     }
 }
 

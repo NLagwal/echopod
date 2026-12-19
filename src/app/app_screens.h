@@ -96,6 +96,7 @@ typedef struct AppScreensContext {
     bool *rescan_requested;
     SpokenStore *spoken;
     EqualizerStore *equalizer;
+    const PowerMode *power_mode;
 } AppScreensContext;
 
 Screen *app_screens_init(AppScreens *screens, AppScreensContext context);

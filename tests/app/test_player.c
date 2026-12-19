@@ -351,6 +351,19 @@ static void plugging_the_headphones_back_in_does_not_resume(void)
     CHECK_EQUAL(PLAYER_PAUSED, player_status(started).state);
 }
 
+static void plugging_the_headphones_back_in_resumes_when_enabled(void)
+{
+    Player *started = playing(0);
+    started->resume_on_replug = true;
+    fake_hal_audio_set_jack(HAL_AUDIO_JACK_NONE);
+    player_update(started, 100);
+    CHECK_EQUAL(PLAYER_PAUSED, player_status(started).state);
+    fake_hal_audio_set_jack(HAL_AUDIO_JACK_SINGLE_ENDED);
+    player_update(started, 200);
+    CHECK_EQUAL(PLAYER_PLAYING, player_status(started).state);
+    CHECK_EQUAL(HAL_AUDIO_PLAYING, fake_hal_audio_state());
+}
+
 static void switching_from_one_jack_to_the_other_keeps_playing(void)
 {
     Player *started = playing(0);
@@ -724,6 +737,7 @@ int main(void)
         TEST_CASE(refusals_explain_themselves),
         TEST_CASE(pulling_the_headphones_out_pauses_playback),
         TEST_CASE(plugging_the_headphones_back_in_does_not_resume),
+        TEST_CASE(plugging_the_headphones_back_in_resumes_when_enabled),
         TEST_CASE(switching_from_one_jack_to_the_other_keeps_playing),
         TEST_CASE(starting_with_nothing_plugged_in_still_plays),
         TEST_CASE(volume_changes_are_clamped_and_sent),

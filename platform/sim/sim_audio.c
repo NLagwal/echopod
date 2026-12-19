@@ -38,6 +38,7 @@ typedef struct SimAudio {
     HalAudioState state;
     bool failed;
     float gain;
+    float fade;
     HalAudioGain analog_gain;
     HalAudioOutput output;
     Equalizer equalizer;
@@ -170,7 +171,7 @@ static bool decode_chunk(void)
     }
     equalize_chunk(frames, track->decoder.sample_rate);
     for (uint64_t sample = 0; sample < frames * STEREO; sample++) {
-        chunk[sample] *= audio.gain;
+        chunk[sample] *= audio.gain * audio.fade;
     }
     SDL_AudioStreamPut(audio.stream, chunk, (int)(frames * BYTES_PER_FRAME));
     return true;
@@ -227,6 +228,7 @@ bool sim_audio_start(bool virtual_output)
     SDL_memset(&audio, 0, sizeof audio);
     audio.virtual_output = virtual_output;
     audio.gain = 1.0f;
+    audio.fade = 1.0f;
     audio.state = HAL_AUDIO_STOPPED;
     if (virtual_output) {
         return true;
@@ -359,6 +361,13 @@ void hal_audio_set_crossfeed(uint8_t level)
     lock();
     audio.crossfeed_level = level <= 3 ? level : 0;
     audio.crossfeed_rate = 0;
+    unlock();
+}
+
+void hal_audio_set_fade(uint8_t percent)
+{
+    lock();
+    audio.fade = percent >= 100 ? 1.0f : (float)percent / 100.0f;
     unlock();
 }
 

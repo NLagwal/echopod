@@ -24,7 +24,7 @@ typedef enum SettingsGroup {
 } SettingsGroup;
 
 enum {
-    SETTINGS_CHOICE_COUNT = 41,
+    SETTINGS_CHOICE_COUNT = 42,
     SAFE_VOLUME_OPTION_COUNT = 8,
     BUTTON_ROW_COUNT = PLAYBACK_BUTTON_COUNT + 1,
     BUTTON_LABEL_BYTES = 24,

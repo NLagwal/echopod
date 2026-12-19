@@ -524,6 +524,26 @@ static void volume_scales_the_samples(void)
     free(pcm.bytes);
 }
 
+static void fade_scales_the_samples(void)
+{
+    start_engine();
+    audio_engine_set_fade(&engine, 0);
+    CHECK(audio_engine_play(&engine, "lpc_16_44k_stereo", 0, 1));
+    pump_until_full(0);
+    CHECK(frame_is(1000, 0, 0, 16));
+    start_engine();
+    audio_engine_set_fade(&engine, 50);
+    CHECK(audio_engine_play(&engine, "lpc_16_44k_stereo", 0, 1));
+    pump_until_full(0);
+    Fixture pcm = load("lpc_16_44k_stereo", "pcm");
+    int32_t full = expected_at(&pcm, 2 * 1000);
+    int32_t scaled = sixteen_bit_left(1000);
+    int32_t error = scaled * 2 - full;
+    int32_t allowed = (full < 0 ? -full : full) / 100 + 2;
+    CHECK(error >= -allowed && error <= allowed);
+    free(pcm.bytes);
+}
+
 static void mono_plays_on_both_channels(void)
 {
     start_engine();
@@ -848,6 +868,7 @@ int main(void)
         TEST_CASE(the_position_keeps_counting_past_two_to_the_31st_frames),
         TEST_CASE(closing_the_source_keeps_the_pause_and_the_position),
         TEST_CASE(volume_scales_the_samples),
+        TEST_CASE(fade_scales_the_samples),
         TEST_CASE(mono_plays_on_both_channels),
         TEST_CASE(low_rates_play_at_a_rate_they_divide),
         TEST_CASE(a_22_khz_track_fills_in_every_other_sample),

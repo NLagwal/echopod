@@ -88,6 +88,27 @@ static void the_estimates_get_shorter_as_performance_rises(void)
     CHECK(strcmp("Max performance", power_mode_name(POWER_MODE_MAX_PERFORMANCE)) == 0);
 }
 
+static void the_estimates_follow_the_battery_level(void)
+{
+    uint16_t audio = 0;
+    uint16_t idle = 0;
+    power_mode_remaining(POWER_MODE_BATTERY_SAVER, 100, true, &audio, &idle);
+    CHECK_EQUAL(140, audio);
+    CHECK_EQUAL(480, idle);
+    power_mode_remaining(POWER_MODE_NORMAL, 50, true, &audio, &idle);
+    CHECK_EQUAL(50, audio);
+    CHECK_EQUAL(150, idle);
+    power_mode_remaining(POWER_MODE_MAX_PERFORMANCE, 25, true, &audio, &idle);
+    CHECK_EQUAL(17, audio);
+    CHECK_EQUAL(40, idle);
+    power_mode_remaining(POWER_MODE_NORMAL, 50, false, &audio, &idle);
+    CHECK_EQUAL(100, audio);
+    CHECK_EQUAL(300, idle);
+    power_mode_remaining(POWER_MODE_NORMAL, 200, true, &audio, &idle);
+    CHECK_EQUAL(100, audio);
+    CHECK_EQUAL(300, idle);
+}
+
 static void back_leaves_without_changing_the_mode(void)
 {
     open_modes();
@@ -103,6 +124,7 @@ int main(void)
         TEST_CASE(previous_and_next_stop_at_the_ends),
         TEST_CASE(choosing_a_mode_saves_it_and_returns),
         TEST_CASE(the_estimates_get_shorter_as_performance_rises),
+        TEST_CASE(the_estimates_follow_the_battery_level),
         TEST_CASE(back_leaves_without_changing_the_mode),
     };
     return test_run_all(cases, TEST_CASE_COUNT(cases));

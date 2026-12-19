@@ -332,6 +332,7 @@ STR_BUTTONS_UNLOCKED = Knapper låst op
 STR_LOCKED_HINT = Hold Play+Power
 STR_SETTINGS_SAFE_START_VOLUME = Sikker startlydstyrke
 STR_REWIND_ON_RESUME = Spol tilbage ved genoptagelse
+STR_RESUME_ON_REPLUG = Fortsæt ved tilslutning igen
 STR_VOLUME_LOWERED = Lydstyrke sænket
 STR_SETTINGS_BACKUP = Sikkerhedskopi af indstillinger
 STR_BACK_UP = Sikkerhedskopier

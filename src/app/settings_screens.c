@@ -435,6 +435,23 @@ static void choose_rewind(void *context, int index)
     save(settings);
 }
 
+static int current_resume_replug(const void *context)
+{
+    return settings_of(context)->resume_on_replug ? 1 : 0;
+}
+
+static void choose_resume_replug(void *context, int index)
+{
+    SettingsContext *settings = context;
+    bool on = index != 0;
+    settings->store->settings.resume_on_replug = on;
+    settings->player->resume_on_replug = on;
+    if (!on) {
+        settings->player->unplugged_pause = false;
+    }
+    save(settings);
+}
+
 ECHO_RESIDENT static const SettingChoice CHOICES[SETTINGS_CHOICE_COUNT] = {
     {STR_SETTINGS_SHUFFLE, SHUFFLE_OPTIONS, NULL, SHUFFLE_MODE_COUNT, 0, current_shuffle,
      choose_shuffle, NULL},
@@ -493,7 +510,8 @@ ECHO_RESIDENT static const SettingChoice CHOICES[SETTINGS_CHOICE_COUNT] = {
      choose_transitions, NULL},
     {STR_SETTINGS_TRANSITION_LENGTH, TRANSITION_LENGTH_OPTIONS, NULL,
      TRANSITION_LENGTH_OPTION_COUNT, (uint8_t)(OPTION_TRANSITION_LENGTH + 1), NULL, NULL, NULL},
-
+    {STR_RESUME_ON_REPLUG, SWITCH_OPTIONS, NULL, 2, 0, current_resume_replug, choose_resume_replug,
+     NULL},
 };
 
 static int current_theme(const void *context)
@@ -819,6 +837,7 @@ enum {
     CHOICE_CROSSFEED,
     CHOICE_TRANSITIONS,
     CHOICE_TRANSITION_LENGTH,
+    CHOICE_RESUME_ON_REPLUG,
     ROW_EQUALIZER = SETTINGS_CHOICE_COUNT,
     ROW_FOLDERS,
     ROW_RESCAN,
@@ -1012,61 +1031,36 @@ static const SettingsLink LINKS[ROW_HOME_MENU - ROW_EQUALIZER] = {
     {STR_HIDDEN_SONGS, open_hidden_songs, NULL},
 };
 
-ECHO_RESIDENT static const uint8_t ROWS[] = {CHOICE_SHUFFLE,
-                                             CHOICE_REPEAT,
-                                             ROW_EQUALIZER,
-                                             CHOICE_SLEEP,
-                                             ROW_GROUP,
-                                             ROW_GROUP + 1,
-                                             ROW_GROUP + 2,
-                                             ROW_GROUP + 3,
-                                             ROW_GROUP + 4,
-                                             CHOICE_GAIN,
-                                             CHOICE_OUTPUT,
-                                             CHOICE_FILTER,
-                                             CHOICE_BALANCE,
-                                             CHOICE_REPLAY_GAIN,
-                                             CHOICE_REWIND,
-                                             CHOICE_SAFE_VOLUME,
-                                             CHOICE_CROSSFEED,
-                                             CHOICE_TRANSITIONS,
-                                             CHOICE_TRANSITION_LENGTH,
-                                             CHOICE_THEME,
-                                             CHOICE_ACCENT,
-                                             CHOICE_HIGHLIGHT,
-                                             CHOICE_BRIGHTNESS,
-                                             CHOICE_TIMEOUT,
-                                             CHOICE_ORIENTATION,
-                                             CHOICE_ANIMATIONS,
-                                             CHOICE_BATTERY,
-                                             CHOICE_STATUS_BAR,
-                                             CHOICE_PLAY_MODE_ICONS,
-                                             ROW_FOLDERS,
-                                             ROW_RESCAN,
-                                             ROW_MUSIC_MENU,
-                                             ROW_HOME_MENU,
-                                             CHOICE_START,
-                                             CHOICE_COVERS,
-                                             CHOICE_COVER_ORDER,
-                                             CHOICE_ARTIST_VIEW,
-                                             CHOICE_FOLDER_VIEW,
-                                             CHOICE_LYRICS,
-                                             CHOICE_HISTORY,
-                                             ROW_HIDDEN_SONGS,
-                                             CHOICE_ROCKER,
-                                             CHOICE_SWAP,
-                                             CHOICE_MENU_KEY,
-                                             CHOICE_POWER_ON,
-                                             ROW_BUTTON_SETUP,
-                                             CHOICE_LANGUAGE,
-                                             CHOICE_AUTO_OFF,
-                                             CHOICE_USB_MODE,
-                                             CHOICE_USB_PROMPT,
-                                             ROW_ABOUT,
+ECHO_RESIDENT static const uint8_t ROWS[] = {CHOICE_SHUFFLE,     CHOICE_REPEAT,
+                                             ROW_EQUALIZER,      CHOICE_SLEEP,
+                                             ROW_GROUP,          ROW_GROUP + 1,
+                                             ROW_GROUP + 2,      ROW_GROUP + 3,
+                                             ROW_GROUP + 4,      CHOICE_GAIN,
+                                             CHOICE_OUTPUT,      CHOICE_FILTER,
+                                             CHOICE_BALANCE,     CHOICE_REPLAY_GAIN,
+                                             CHOICE_REWIND,      CHOICE_RESUME_ON_REPLUG,
+                                             CHOICE_SAFE_VOLUME, CHOICE_CROSSFEED,
+                                             CHOICE_TRANSITIONS, CHOICE_TRANSITION_LENGTH,
+                                             CHOICE_THEME,       CHOICE_ACCENT,
+                                             CHOICE_HIGHLIGHT,   CHOICE_BRIGHTNESS,
+                                             CHOICE_TIMEOUT,     CHOICE_ORIENTATION,
+                                             CHOICE_ANIMATIONS,  CHOICE_BATTERY,
+                                             CHOICE_STATUS_BAR,  CHOICE_PLAY_MODE_ICONS,
+                                             ROW_FOLDERS,        ROW_RESCAN,
+                                             ROW_MUSIC_MENU,     ROW_HOME_MENU,
+                                             CHOICE_START,       CHOICE_COVERS,
+                                             CHOICE_COVER_ORDER, CHOICE_ARTIST_VIEW,
+                                             CHOICE_FOLDER_VIEW, CHOICE_LYRICS,
+                                             CHOICE_HISTORY,     ROW_HIDDEN_SONGS,
+                                             CHOICE_ROCKER,      CHOICE_SWAP,
+                                             CHOICE_MENU_KEY,    CHOICE_POWER_ON,
+                                             ROW_BUTTON_SETUP,   CHOICE_LANGUAGE,
+                                             CHOICE_AUTO_OFF,    CHOICE_USB_MODE,
+                                             CHOICE_USB_PROMPT,  ROW_ABOUT,
                                              CHOICE_BACKUP};
 
 enum {
-    SOUND_ROWS = 10,
+    SOUND_ROWS = 11,
     DISPLAY_FIRST = SETTINGS_TOP_COUNT + SOUND_ROWS,
     DISPLAY_ROWS = 10,
     LIBRARY_FIRST = DISPLAY_FIRST + DISPLAY_ROWS,

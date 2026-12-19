@@ -13,6 +13,7 @@ ALPHA_LEVELS = 15
 FULL_ALPHA = 255
 BYTES_PER_LINE = 16
 MAX_BITMAP_BYTES = 0xFFFF
+SYNTHETIC_GLYPHS = {0x266D: "b", 0x29F8: "/"}
 
 
 @dataclass
@@ -51,7 +52,10 @@ def load_font(path, size, layout_engine=None):
 def covered_codepoints(path, ranges):
     cmap = TTFont(str(path))["cmap"].getBestCmap()
     wanted = [codepoint for first, last in ranges for codepoint in range(first, last + 1)]
-    return sorted(codepoint for codepoint in set(wanted) if codepoint in cmap)
+    synthetic = [codepoint for codepoint, source in SYNTHETIC_GLYPHS.items()
+                 if ord(source) in cmap]
+    return sorted(codepoint for codepoint in set(wanted)
+                  if codepoint in cmap or codepoint in synthetic)
 
 
 def empty_glyph(codepoint, advance):
@@ -59,7 +63,7 @@ def empty_glyph(codepoint, advance):
 
 
 def render_glyph(font, codepoint):
-    character = chr(codepoint)
+    character = SYNTHETIC_GLYPHS.get(codepoint, chr(codepoint))
     advance = round(font.getlength(character))
     left, upper, right, lower = font.getbbox(character, anchor="ls")
     if right <= left or lower <= upper:

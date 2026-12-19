@@ -43,6 +43,19 @@ static void each_font_has_its_own_accents(void)
     CHECK(regular_advance > 0);
 }
 
+static void library_symbols_come_from_the_packs(void)
+{
+    const uint32_t symbols[] = {0x02BC, 0x266D, 0x29F8};
+    for (size_t font = 0; font < FONT_COUNT; font++) {
+        for (size_t index = 0; index < sizeof symbols / sizeof symbols[0]; index++) {
+            const Glyph *glyph = font_find_glyph(ALL_FONTS[font], symbols[index]);
+            CHECK(glyph != NULL && glyph->codepoint == symbols[index]);
+            CHECK(glyph != NULL && glyph->width > 0 && glyph->height > 0);
+            CHECK(glyph != NULL && font_pack_bitmap(glyph) != NULL);
+        }
+    }
+}
+
 static void the_no_break_space_is_blank(void)
 {
     for (size_t font = 0; font < FONT_COUNT; font++) {
@@ -58,6 +71,7 @@ int main(void)
         TEST_CASE(the_committed_accent_packs_load),
         TEST_CASE(every_accented_letter_comes_from_a_pack),
         TEST_CASE(each_font_has_its_own_accents),
+        TEST_CASE(library_symbols_come_from_the_packs),
         TEST_CASE(the_no_break_space_is_blank),
     };
     return test_run_all(cases, TEST_CASE_COUNT(cases));

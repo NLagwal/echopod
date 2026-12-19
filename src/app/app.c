@@ -67,7 +67,10 @@ enum {
     NUMBER_CAPACITY = 12,
     PROGRESS_TEXT_CAPACITY = 64,
     MESSAGE_TEXT_CAPACITY = 64,
-    START_REFUSAL_MS = 5000
+    START_REFUSAL_MS = 5000,
+    AUTO_SAVER_ENTER_PERCENT = 15,
+    AUTO_SAVER_EXIT_PERCENT = 25,
+    SLEEP_FADE_MS = 5000
 };
 
 static const KeyConfig KEY_CONFIG = {
@@ -151,6 +154,11 @@ typedef struct AppState {
     LowBattery low_battery;
     uint32_t battery_check_ms;
     bool usb_power;
+    bool auto_battery_saver;
+    PowerMode effective_power_mode;
+    bool sleep_fading;
+    uint32_t sleep_fade_start_ms;
+    uint8_t sleep_fade_percent;
     bool rescan_requested;
     bool music_check_requested;
     bool light_after_frame;
@@ -406,12 +414,23 @@ static bool playback_changed(const PlayerStatus *first, const PlayerStatus *seco
            first->format.bits_per_sample != second->format.bits_per_sample;
 }
 
+static void sync_effective_power_mode(void)
+{
+    PowerMode wanted =
+        app.auto_battery_saver ? POWER_MODE_BATTERY_SAVER : app.settings.settings.power_mode;
+    if (app.effective_power_mode != wanted) {
+        app.effective_power_mode = wanted;
+        app.frame_stable = false;
+        app.full_render = true;
+    }
+}
+
 static void use_wanted_clock(void)
 {
     if (app.stack.depth > 0 && top_screen() == &app.screens.diagnostics.screen) {
         return;
     }
-    PowerMode mode = app.settings.settings.power_mode;
+    PowerMode mode = app.effective_power_mode;
     uint32_t now_ms = hal_clock_milliseconds();
     bool active =
         app.display_on && (app.key_activity || (int32_t)(app.activity_until_ms - now_ms) > 0 ||
@@ -521,6 +540,11 @@ static void light_charge_screen(uint32_t now_ms)
 
 static void start_charging(uint32_t now_ms)
 {
+    app.auto_battery_saver = false;
+    app.sleep_fading = false;
+    app.sleep_fade_percent = 100;
+    hal_audio_set_fade(100);
+    sync_effective_power_mode();
     if (player_status(&app.player).state == PLAYER_PLAYING) {
         player_toggle_pause(&app.player);
     }
@@ -628,7 +652,7 @@ static void start_slide(Screen *leaving, int depth_before, uint32_t now_ms)
         return;
     }
     uint32_t duration =
-        app.settings.settings.power_mode == POWER_MODE_BATTERY_SAVER
+        app.effective_power_mode == POWER_MODE_BATTERY_SAVER
             ? 0
             : settings_animation_ms(app.settings.settings.options, SLIDE_DURATION_MS);
     app.leaving = leaving;
@@ -818,11 +842,55 @@ static bool mapped_playback(KeyEvent event, uint32_t now_ms)
     mapped_action(action, now_ms);
     return true;
 }
+static void reset_sleep_fade(void)
+{
+    app.sleep_fading = false;
+    app.sleep_fade_percent = 100;
+    hal_audio_set_fade(100);
+}
+
+static void start_sleep_fade(uint32_t now_ms)
+{
+    app.sleep_fading = true;
+    app.sleep_fade_start_ms = now_ms;
+    app.sleep_fade_percent = 100;
+    power_policy_cancel_sleep_timer(&app.power);
+    app.power.display_on = false;
+    if (app.display_on) {
+        set_display(false);
+        save_settings();
+    }
+    hal_audio_set_fade(100);
+}
+
+static void update_auto_battery_saver(HalBattery battery, uint32_t now_ms)
+{
+    bool was = app.auto_battery_saver;
+    if (battery.known) {
+        if (battery.usb_power || battery.charging) {
+            app.auto_battery_saver = false;
+        } else if (battery.percent <= AUTO_SAVER_ENTER_PERCENT) {
+            app.auto_battery_saver = true;
+        } else if (battery.percent >= AUTO_SAVER_EXIT_PERCENT) {
+            app.auto_battery_saver = false;
+        }
+    }
+    if (app.auto_battery_saver != was) {
+        sync_effective_power_mode();
+        if (app.display_on) {
+            toast_show(&app.toast, power_mode_name(app.effective_power_mode), now_ms);
+        }
+    }
+}
+
 static void dispatch_key_events(uint32_t now_ms)
 {
     KeyEvent event;
     while (!app.powered_off && key_tracker_next_event(&app.keys, &event)) {
         app.key_activity = true;
+        if (app.sleep_fading) {
+            reset_sleep_fade();
+        }
         if (ignored_power_tap(event)) {
             continue;
         }
@@ -853,6 +921,7 @@ static bool battery_empty(uint32_t now_ms)
     app.battery_check_ms = now_ms + BATTERY_CHECK_MS;
     HalBattery battery = hal_power_battery();
     app.usb_power = battery.usb_power;
+    update_auto_battery_saver(battery, now_ms);
     LowBatteryReading reading = {
         .known = battery.known, .millivolts = battery.millivolts, .usb_power = battery.usb_power};
     return low_battery_update(&app.low_battery, reading, now_ms);
@@ -869,6 +938,25 @@ static void update_power(uint32_t now_ms)
 {
     if (!app.saying_goodbye && battery_empty(now_ms)) {
         shut_down(i18n_text(STR_BOOT_BATTERY_LOW), false);
+        return;
+    }
+    if (app.sleep_fading) {
+        uint32_t elapsed = now_ms - app.sleep_fade_start_ms;
+        if (elapsed >= SLEEP_FADE_MS) {
+            reset_sleep_fade();
+            shut_down(GOODBYE_TEXT, false);
+            return;
+        }
+        uint8_t percent = (uint8_t)(100u - elapsed * 100u / SLEEP_FADE_MS);
+        if (percent != app.sleep_fade_percent) {
+            app.sleep_fade_percent = percent;
+            hal_audio_set_fade(percent);
+        }
+        return;
+    }
+    if (!app.saying_goodbye && app.power.sleep_timer_active &&
+        deadline_reached(now_ms, app.power.sleep_deadline_ms)) {
+        start_sleep_fade(now_ms);
         return;
     }
     keep_awake_while_busy(now_ms);
@@ -1105,7 +1193,7 @@ static void render_frame(void)
 {
     uint32_t now_ms = hal_clock_milliseconds();
     bool animations = settings_animations_on(app.settings.settings.options) &&
-                      app.settings.settings.power_mode != POWER_MODE_BATTERY_SAVER;
+                      app.effective_power_mode != POWER_MODE_BATTERY_SAVER;
     marquee_set_enabled(animations);
     uint32_t started_us = hal_clock_microseconds();
     app.send_us = 0;
@@ -1259,6 +1347,7 @@ static void start_screens(uint32_t now_ms)
         .covers = &app.covers,
         .rescan_requested = &app.rescan_requested,
         .equalizer = &app.equalizer,
+        .power_mode = &app.effective_power_mode,
     };
     Screen *root = app_screens_init(&app.screens, context);
     screen_stack_init(&app.stack, root, now_ms);
@@ -1317,12 +1406,17 @@ ECHO_STARTUP_CODE static void start_up(void)
     app.idle = false;
     app.saying_goodbye = false;
     app.goodbye_text = GOODBYE_TEXT;
+    app.auto_battery_saver = false;
+    app.sleep_fading = false;
+    app.sleep_fade_percent = 100;
+    hal_audio_set_fade(100);
     low_battery_init(&app.low_battery);
     app.battery_check_ms = now_ms;
     app.splash = (Fade){.active = false};
     app.now_ms = now_ms;
     CardFilesReport files = card_files_prepare(show_card_setup);
     settings_store_load(&app.settings);
+    app.effective_power_mode = app.settings.settings.power_mode;
     adopt_face_theme();
     theme_store_start(app.settings.settings.options[OPTION_THEME]);
     hal_power_confirm_start(app.settings.settings.options[OPTION_POWER_ON] == POWER_ON_HOLD);
@@ -1732,6 +1826,7 @@ void app_step(void)
     uint32_t started_us = hal_clock_microseconds();
     uint32_t now_ms = hal_clock_milliseconds();
     app.now_ms = now_ms;
+    sync_effective_power_mode();
     hal_audio_service();
     read_input();
     key_tracker_update(&app.keys, now_ms);
@@ -1747,6 +1842,7 @@ void app_step(void)
         dispatch_key_events(now_ms);
     }
     follow_orientation();
+    sync_effective_power_mode();
     if (app.saying_goodbye && fade_finished(&app.goodbye, now_ms)) {
         finish_shut_down();
     }
@@ -1802,6 +1898,7 @@ bool app_charging(void)
 void app_reload_settings_files(void)
 {
     settings_store_load(&app.settings);
+    sync_effective_power_mode();
     theme_store_start(app.settings.settings.options[OPTION_THEME]);
     apply_orientation();
     settings_store_apply_hardware(&app.settings.settings);
@@ -1876,6 +1973,11 @@ void app_stop(void)
 PlayerStatus app_player_status(void)
 {
     return player_status(&app.player);
+}
+
+PowerMode app_effective_power_mode(void)
+{
+    return app.effective_power_mode;
 }
 
 void app_now_playing_layout(ThemeLayout *out)

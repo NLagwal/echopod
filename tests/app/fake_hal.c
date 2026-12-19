@@ -49,6 +49,7 @@ typedef struct FakeAudio {
     int seek_count;
     uint32_t last_seek_ms;
     uint8_t volume;
+    uint8_t fade;
     HalAudioGain gain;
     uint8_t filter;
     uint8_t balance;
@@ -174,6 +175,7 @@ void fake_hal_reset(void)
     fake = (FakeHal){0};
     memset(theme_memory, 0, sizeof theme_memory);
     fake.audio.jack = HAL_AUDIO_JACK_SINGLE_ENDED;
+    fake.audio.fade = 100;
     fake.audio.status.idle = true;
     hal_system_set_power_savings(HAL_SAVINGS_DEFAULT);
 }
@@ -648,6 +650,16 @@ void hal_audio_seek(uint32_t position_ms)
 void hal_audio_set_volume(uint8_t level)
 {
     fake.audio.volume = level;
+}
+
+void hal_audio_set_fade(uint8_t percent)
+{
+    fake.audio.fade = percent > 100 ? 100 : percent;
+}
+
+uint8_t fake_hal_audio_fade(void)
+{
+    return fake.audio.fade;
 }
 
 void hal_audio_set_gain(HalAudioGain gain)

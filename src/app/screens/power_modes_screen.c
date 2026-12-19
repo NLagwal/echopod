@@ -4,6 +4,7 @@
 
 #include "core/i18n.h"
 #include "core/string_builder.h"
+#include "hal/power.h"
 #include "ui/box.h"
 #include "ui/header.h"
 #include "ui/label.h"
@@ -26,6 +27,12 @@ const char *power_mode_name(PowerMode mode)
     return (unsigned)mode < POWER_MODE_COUNT ? i18n_text(MODE_NAMES[mode]) : "";
 }
 
+static PowerMode active_mode(const PowerModesScreen *screen)
+{
+    return screen->config.effective_mode != NULL ? *screen->config.effective_mode
+                                                 : screen->config.store->settings.power_mode;
+}
+
 void power_mode_estimate(PowerMode mode, uint8_t *audio_hours, uint8_t *idle_hours)
 {
     unsigned index = (unsigned)mode < POWER_MODE_COUNT ? (unsigned)mode : POWER_MODE_NORMAL;
@@ -33,29 +40,50 @@ void power_mode_estimate(PowerMode mode, uint8_t *audio_hours, uint8_t *idle_hou
     *idle_hours = IDLE_HOURS[index];
 }
 
-static void format_estimate(char *text, size_t capacity, PowerMode mode)
+void power_mode_remaining(PowerMode mode, uint8_t percent, bool known, uint16_t *audio_tenths,
+                          uint16_t *idle_tenths)
 {
-    uint8_t audio = 0;
-    uint8_t idle = 0;
-    power_mode_estimate(mode, &audio, &idle);
+    unsigned index = (unsigned)mode < POWER_MODE_COUNT ? (unsigned)mode : POWER_MODE_NORMAL;
+    uint32_t charge = known ? percent : 100u;
+    charge = charge > 100u ? 100u : charge;
+    *audio_tenths = (uint16_t)((uint32_t)AUDIO_HOURS[index] * charge * 10u / 100u);
+    *idle_tenths = (uint16_t)((uint32_t)IDLE_HOURS[index] * charge * 10u / 100u);
+}
+
+static void append_hours(StringBuilder *builder, uint16_t tenths)
+{
+    string_builder_append_unsigned(builder, (uint32_t)(tenths / 10u));
+    if (tenths % 10u != 0u) {
+        string_builder_append_char(builder, '.');
+        string_builder_append_unsigned(builder, (uint32_t)(tenths % 10u));
+    }
+}
+
+static void format_estimate(char *text, size_t capacity, PowerMode mode, uint8_t percent,
+                            bool known)
+{
+    uint16_t audio = 0;
+    uint16_t idle = 0;
+    power_mode_remaining(mode, percent, known, &audio, &idle);
     char audio_text[NUMBER_CAPACITY];
     char idle_text[NUMBER_CAPACITY];
     StringBuilder audio_builder = string_builder_make(audio_text, sizeof audio_text);
     StringBuilder idle_builder = string_builder_make(idle_text, sizeof idle_text);
-    string_builder_append_unsigned(&audio_builder, audio);
-    string_builder_append_unsigned(&idle_builder, idle);
+    append_hours(&audio_builder, audio);
+    append_hours(&idle_builder, idle);
     const char *arguments[] = {audio_text, idle_text};
     StringBuilder builder = string_builder_make(text, capacity);
     i18n_format(&builder, STR_POWER_ESTIMATE, arguments, 2);
 }
 
-static void draw_row(const PowerModesScreen *screen, Canvas *canvas, Rect content, int index)
+static void draw_row(const PowerModesScreen *screen, Canvas *canvas, Rect content, int index,
+                     uint8_t percent, bool known)
 {
     const Theme *theme = screen->config.theme;
     int height = content.height / POWER_MODE_COUNT;
     Rect row = {content.x, content.y + index * height, content.width, height};
     bool selected = index == screen->selected;
-    bool active = (int)screen->config.store->settings.power_mode == index;
+    bool active = (int)active_mode(screen) == index;
     if (selected) {
         box_draw(canvas, theme->colors, theme_selection_box(theme), row);
     }
@@ -74,7 +102,7 @@ static void draw_row(const PowerModesScreen *screen, Canvas *canvas, Rect conten
     label_draw(canvas, (TextStyle){title_font, ink},
                (Label){title_area, power_mode_name((PowerMode)index)});
     char estimate[ESTIMATE_CAPACITY];
-    format_estimate(estimate, sizeof estimate, (PowerMode)index);
+    format_estimate(estimate, sizeof estimate, (PowerMode)index, percent, known);
     Rect estimate_area = {row.x + padding, top + font_line_height(title_font) + gap,
                           row.width - 2 * padding, font_line_height(small_font)};
     label_draw(canvas, (TextStyle){small_font, soft}, (Label){estimate_area, estimate});
@@ -91,8 +119,9 @@ static void draw(void *context, Canvas *canvas)
     const Theme *theme = screen->config.theme;
     header_draw(canvas, theme, i18n_text(STR_POWER_MODES_TITLE));
     Rect content = theme_content_area(theme);
+    HalBattery battery = hal_power_battery();
     for (int index = 0; index < POWER_MODE_COUNT; index++) {
-        draw_row(screen, canvas, content, index);
+        draw_row(screen, canvas, content, index, battery.percent, battery.known);
     }
 }
 
@@ -140,7 +169,7 @@ static void enter(void *context, uint32_t now_ms)
 {
     PowerModesScreen *screen = context;
     screen->now_ms = now_ms;
-    screen->selected = (int)screen->config.store->settings.power_mode;
+    screen->selected = (int)active_mode(screen);
 }
 
 Screen *power_modes_screen_init(PowerModesScreen *screen, PowerModesConfig config)

@@ -332,6 +332,7 @@ STR_BUTTONS_UNLOCKED = Botones desbloqueados
 STR_LOCKED_HINT = Mantener Play+Power
 STR_SETTINGS_SAFE_START_VOLUME = Volumen inicial seguro
 STR_REWIND_ON_RESUME = Rebobinar al reanudar
+STR_RESUME_ON_REPLUG = Reanudar al reconectar
 STR_VOLUME_LOWERED = Volumen reducido
 STR_SETTINGS_BACKUP = Copia de ajustes
 STR_BACK_UP = Copiar

@@ -53,7 +53,15 @@ static uint32_t repeat_for(uint32_t rate)
 
 void audio_engine_init(AudioEngine *engine, AudioEngineConfig config)
 {
-    *engine = (AudioEngine){.config = config, .state = AUDIO_ENGINE_STOPPED, .gain = UNITY_GAIN};
+    *engine = (AudioEngine){.config = config,
+                            .state = AUDIO_ENGINE_STOPPED,
+                            .gain = UNITY_GAIN,
+                            .fade_gain = UNITY_GAIN};
+}
+
+void audio_engine_set_fade(AudioEngine *engine, uint8_t percent)
+{
+    engine->fade_gain = percent >= 100 ? UNITY_GAIN : (uint32_t)percent * UNITY_GAIN / 100u;
 }
 
 void audio_engine_set_volume(AudioEngine *engine, uint8_t level)
@@ -370,8 +378,10 @@ static void widen_chunk(const int32_t *source, int32_t *chunk, uint32_t count, i
 static void scale_chunk(const AudioEngine *engine, const int32_t *source, int32_t *chunk,
                         uint32_t count)
 {
+    uint32_t gain =
+        (uint32_t)(((uint64_t)engine->gain * engine->fade_gain + UNITY_GAIN / 2) >> GAIN_SHIFT);
     for (uint32_t index = 0; index < count; index++) {
-        chunk[WORDS_PER_FRAME * index] = to_output(source[index], engine->frame.bits, engine->gain);
+        chunk[WORDS_PER_FRAME * index] = to_output(source[index], engine->frame.bits, gain);
     }
 }
 
@@ -380,7 +390,7 @@ static void convert_chunk(const AudioEngine *engine, int32_t *chunk, uint32_t co
     const int32_t *left = engine->frame.left + engine->pending_offset;
     const int32_t *right = engine->frame.right + engine->pending_offset;
     int bits = engine->frame.bits;
-    if (engine->gain == UNITY_GAIN && bits <= OUTPUT_BITS) {
+    if (engine->gain == UNITY_GAIN && engine->fade_gain == UNITY_GAIN && bits <= OUTPUT_BITS) {
         widen_chunk(left, chunk, count, OUTPUT_BITS - bits);
         widen_chunk(right, chunk + 1, count, OUTPUT_BITS - bits);
         return;

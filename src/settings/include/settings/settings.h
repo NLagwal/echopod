@@ -281,6 +281,7 @@ typedef struct Settings {
     bool safe_start_volume;
     uint8_t safe_start_volume_level;
     bool rewind_on_resume;
+    bool resume_on_replug;
     uint8_t crossfeed;
     bool fade_transitions;
     PowerMode power_mode;

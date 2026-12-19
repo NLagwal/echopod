@@ -332,6 +332,7 @@ STR_BUTTONS_UNLOCKED = Knappar olåsta
 STR_LOCKED_HINT = Håll Play+Power
 STR_SETTINGS_SAFE_START_VOLUME = Säker startvolym
 STR_REWIND_ON_RESUME = Spola tillbaka vid återupptagning
+STR_RESUME_ON_REPLUG = Återuppta vid återanslutning
 STR_VOLUME_LOWERED = Volymen sänkt
 STR_SETTINGS_BACKUP = Säkerhetskopiera inställningar
 STR_BACK_UP = Säkerhetskopiera

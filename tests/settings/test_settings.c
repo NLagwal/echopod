@@ -14,7 +14,7 @@ enum {
     OPTIONS_FIELD = 20,
     V8_CHECKSUM_FIELD = 28,
     V9_CHECKSUM_FIELD = 44,
-    CURRENT_VERSION = 13,
+    CURRENT_VERSION = 14,
     CURRENT_CHECKSUM_FIELD = 56,
     V11_CHECKSUM_FIELD = 46,
     V11_FILE_SIZE = 50,
@@ -434,6 +434,7 @@ static void check_same_values(const Settings *expected, const Settings *actual)
     CHECK_EQUAL(expected->safe_start_volume, actual->safe_start_volume);
     CHECK_EQUAL(expected->safe_start_volume_level, actual->safe_start_volume_level);
     CHECK_EQUAL(expected->rewind_on_resume, actual->rewind_on_resume);
+    CHECK_EQUAL(expected->resume_on_replug, actual->resume_on_replug);
     CHECK_EQUAL(expected->crossfeed, actual->crossfeed);
     CHECK_EQUAL(expected->fade_transitions, actual->fade_transitions);
 }
@@ -502,6 +503,23 @@ static void the_power_mode_round_trips_and_old_files_choose_normal(void)
     CHECK_EQUAL(POWER_MODE_NORMAL, decoded.power_mode);
 }
 
+static void the_replug_resume_uses_the_top_bit_of_byte_46_and_old_files_leave_it_off(void)
+{
+    Settings settings = custom_settings();
+    settings.resume_on_replug = true;
+    uint8_t bytes[SETTINGS_FILE_SIZE];
+    settings_encode(&settings, bytes);
+    CHECK_EQUAL(163, bytes[46]);
+    Settings decoded;
+    CHECK(settings_decode(bytes, sizeof bytes, &decoded));
+    CHECK(decoded.resume_on_replug);
+    bytes[VERSION_FIELD] = 13;
+    bytes[46] &= 0x7F;
+    put_checksum(bytes, CURRENT_CHECKSUM_FIELD);
+    CHECK(settings_decode(bytes, sizeof bytes, &decoded));
+    CHECK(!decoded.resume_on_replug);
+}
+
 static void a_version_13_file_is_56_bytes_with_the_checksum_at_the_end(void)
 {
     Settings settings = settings_with_every_option_at_its_top();
@@ -561,6 +579,7 @@ static void the_new_fields_survive_a_round_trip(void)
     settings.safe_start_volume = false;
     settings.safe_start_volume_level = 35;
     settings.rewind_on_resume = false;
+    settings.resume_on_replug = true;
     settings.crossfeed = 2;
     settings.fade_transitions = true;
     uint8_t bytes[SETTINGS_FILE_SIZE];
@@ -570,6 +589,7 @@ static void the_new_fields_survive_a_round_trip(void)
     CHECK(!decoded.safe_start_volume);
     CHECK_EQUAL(35, decoded.safe_start_volume_level);
     CHECK(!decoded.rewind_on_resume);
+    CHECK(decoded.resume_on_replug);
     CHECK_EQUAL(2, decoded.crossfeed);
     CHECK(decoded.fade_transitions);
     bytes[47] = SETTINGS_VOLUME_MAX + 1;
@@ -793,6 +813,7 @@ int main(void)
         TEST_CASE(the_new_options_default_to_their_first_choice),
         TEST_CASE(the_animation_speed_scales_animation_times),
         TEST_CASE(the_power_mode_round_trips_and_old_files_choose_normal),
+        TEST_CASE(the_replug_resume_uses_the_top_bit_of_byte_46_and_old_files_leave_it_off),
         TEST_CASE(a_version_13_file_is_56_bytes_with_the_checksum_at_the_end),
         TEST_CASE(a_version_11_file_keeps_its_values_and_uses_the_new_defaults),
         TEST_CASE(safe_start_volume_caps_the_starting_volume),

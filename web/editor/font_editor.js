@@ -80,6 +80,8 @@ function format12Has(view, at, code) {
   return false;
 }
 
+const SYNTHETIC = new Map([[0x266d, "b"], [0x29f8, "/"]]);
+
 export function coveredCodes(buffer, ranges) {
   const view = new DataView(buffer);
   const at = bestSubtable(view, cmapAt(view));
@@ -90,6 +92,11 @@ export function coveredCodes(buffer, ranges) {
       if (has(view, at, code)) {
         codes.push(code);
       }
+    }
+  }
+  for (const [code, source] of SYNTHETIC) {
+    if (ranges.some(([first, last]) => code >= first && code <= last) && has(view, at, source.codePointAt(0))) {
+      codes.push(code);
     }
   }
   return [...new Set(codes)].sort((first, second) => first - second);
@@ -161,7 +168,7 @@ function level(alpha, crisp) {
 }
 
 function glyphOf(context, code, pen, crisp) {
-  const char = String.fromCharCode(code);
+  const char = SYNTHETIC.get(code) ?? String.fromCharCode(code);
   const side = context.canvas.width;
   context.clearRect(0, 0, side, side);
   context.fillText(char, pen, pen);

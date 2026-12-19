@@ -5,8 +5,9 @@
 #include "core/hash.h"
 
 enum {
-    VERSION = 13,
+    VERSION = 14,
     POWER_MODE_VERSION = 13,
+    RESUME_REPLUG_VERSION = 14,
     FIRST_VERSION = 1,
     AUTO_OFF_VERSION = 2,
     USB_MODE_VERSION = 3,
@@ -46,6 +47,7 @@ enum {
     SAFE_LEVEL_FIELD = 47,
     POWER_MODE_SHIFT = 5,
     POWER_MODE_MASK = 3,
+    RESUME_REPLUG_BIT = 0x80,
     SAFE_VOLUME_MAX_OLD = 31,
     SAFE_VOLUME_MAX_NEW = 95,
     BUTTON_ACTIONS_FIELD = SETTINGS_BUTTONS_FIELD,
@@ -130,6 +132,7 @@ Settings settings_defaults(void)
         .safe_start_volume = true,
         .safe_start_volume_level = SETTINGS_DEFAULT_SAFE_START_VOLUME,
         .rewind_on_resume = true,
+        .resume_on_replug = false,
         .crossfeed = 0,
         .fade_transitions = false,
         .power_mode = POWER_MODE_NORMAL,
@@ -284,7 +287,8 @@ void settings_encode(const Settings *settings, uint8_t *bytes)
         (uint8_t)((settings->safe_start_volume ? 1 : 0) | (settings->rewind_on_resume ? 2 : 0) |
                   (uint8_t)((settings->crossfeed & 3u) << 2) |
                   (settings->fade_transitions ? 16 : 0) |
-                  (uint8_t)((settings->power_mode & POWER_MODE_MASK) << POWER_MODE_SHIFT));
+                  (uint8_t)((settings->power_mode & POWER_MODE_MASK) << POWER_MODE_SHIFT) |
+                  (settings->resume_on_replug ? RESUME_REPLUG_BIT : 0));
     bytes[SAFE_LEVEL_FIELD] = settings->safe_start_volume_level;
     for (int index = 0; index < PLAYBACK_BUTTON_COUNT; index++) {
         bytes[BUTTON_ACTIONS_FIELD + index] =
@@ -324,6 +328,18 @@ static bool button_actions_valid(const uint8_t *bytes)
     return true;
 }
 
+static bool safe_volume_valid(const uint8_t *bytes)
+{
+    uint8_t version = bytes[VERSION_FIELD];
+    if (version < POWER_MODE_VERSION) {
+        return bytes[SAFE_VOLUME_FIELD] <= SAFE_VOLUME_MAX_OLD;
+    }
+    uint8_t flags = bytes[SAFE_VOLUME_FIELD];
+    uint8_t value = version < RESUME_REPLUG_VERSION ? flags : (uint8_t)(flags & ~RESUME_REPLUG_BIT);
+    return value <= SAFE_VOLUME_MAX_NEW &&
+           ((flags >> POWER_MODE_SHIFT) & POWER_MODE_MASK) < POWER_MODE_COUNT;
+}
+
 static bool values_valid(const uint8_t *bytes)
 {
     return bytes[BRIGHTNESS_FIELD] >= SETTINGS_BRIGHTNESS_MIN &&
@@ -341,12 +357,8 @@ static bool values_valid(const uint8_t *bytes)
             ((bytes[DAC_FIELD] >> FILTER_SHIFT) < DAC_FILTER_COUNT &&
              (bytes[DAC_FIELD] & BALANCE_MASK) < SETTINGS_BALANCE_STEPS)) &&
            (bytes[VERSION_FIELD] < EXTENDED_VERSION ||
-            (((bytes[VERSION_FIELD] < POWER_MODE_VERSION
-                   ? bytes[SAFE_VOLUME_FIELD] <= SAFE_VOLUME_MAX_OLD
-                   : bytes[SAFE_VOLUME_FIELD] <= SAFE_VOLUME_MAX_NEW &&
-                         ((bytes[SAFE_VOLUME_FIELD] >> POWER_MODE_SHIFT) & POWER_MODE_MASK) <
-                             POWER_MODE_COUNT)) &&
-             bytes[SAFE_LEVEL_FIELD] <= SETTINGS_VOLUME_MAX && button_actions_valid(bytes))) &&
+            (safe_volume_valid(bytes) && bytes[SAFE_LEVEL_FIELD] <= SETTINGS_VOLUME_MAX &&
+             button_actions_valid(bytes))) &&
            options_valid(bytes);
 }
 
@@ -386,6 +398,9 @@ bool settings_decode(const uint8_t *bytes, uint32_t length, Settings *settings)
                                        : bytes[SAFE_LEVEL_FIELD],
         .rewind_on_resume =
             bytes[VERSION_FIELD] < EXTENDED_VERSION ? true : (bytes[SAFE_VOLUME_FIELD] & 2) != 0,
+        .resume_on_replug = bytes[VERSION_FIELD] < RESUME_REPLUG_VERSION
+                                ? false
+                                : (bytes[SAFE_VOLUME_FIELD] & RESUME_REPLUG_BIT) != 0,
         .crossfeed = bytes[VERSION_FIELD] < EXTENDED_VERSION
                          ? 0
                          : (uint8_t)((bytes[SAFE_VOLUME_FIELD] >> 2) & 3u),

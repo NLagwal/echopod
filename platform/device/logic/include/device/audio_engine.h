@@ -138,6 +138,7 @@ typedef struct AudioEngine {
     uint32_t next_token;
     char next_path[AUDIO_ENGINE_PATH_CAPACITY];
     uint32_t gain;
+    uint32_t fade_gain;
     Equalizer equalizer;
     Crossfeed crossfeed;
     uint32_t crossfeed_rate;
@@ -156,6 +157,7 @@ typedef struct AudioEngine {
 
 void audio_engine_init(AudioEngine *engine, AudioEngineConfig config);
 void audio_engine_set_volume(AudioEngine *engine, uint8_t level);
+void audio_engine_set_fade(AudioEngine *engine, uint8_t percent);
 void audio_engine_set_equalizer(AudioEngine *engine, const EqualizerCurve *curve);
 void audio_engine_set_crossfeed(AudioEngine *engine, uint8_t level);
 void audio_engine_set_transition(AudioEngine *engine, uint32_t milliseconds);

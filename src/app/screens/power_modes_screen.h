@@ -10,6 +10,7 @@
 typedef struct PowerModesConfig {
     SettingsStore *store;
     const Theme *theme;
+    const PowerMode *effective_mode;
 } PowerModesConfig;
 
 typedef struct PowerModesScreen {
@@ -20,5 +21,7 @@ typedef struct PowerModesScreen {
 } PowerModesScreen;
 
 void power_mode_estimate(PowerMode mode, uint8_t *audio_hours, uint8_t *idle_hours);
+void power_mode_remaining(PowerMode mode, uint8_t percent, bool known, uint16_t *audio_tenths,
+                          uint16_t *idle_tenths);
 const char *power_mode_name(PowerMode mode);
 Screen *power_modes_screen_init(PowerModesScreen *screen, PowerModesConfig config);

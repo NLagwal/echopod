@@ -34,6 +34,14 @@ static void every_font_builds_in_its_punctuation(void)
     }
 }
 
+static void control_characters_are_left_blank(void)
+{
+    for (size_t font = 0; font < FONT_COUNT; font++) {
+        CHECK(font_find_glyph(ALL_FONTS[font], 0x1F) == NULL);
+        CHECK(font_find_glyph(ALL_FONTS[font], 0x7F) == NULL);
+    }
+}
+
 static void every_font_sends_accents_to_a_pack(void)
 {
     for (size_t font = 0; font < FONT_COUNT; font++) {
@@ -70,6 +78,7 @@ int main(void)
     static const TestCase cases[] = {
         TEST_CASE(every_font_covers_printable_ascii),
         TEST_CASE(every_font_builds_in_its_punctuation),
+        TEST_CASE(control_characters_are_left_blank),
         TEST_CASE(every_font_sends_accents_to_a_pack),
         TEST_CASE(glyphs_are_sorted_by_codepoint),
         TEST_CASE(glyph_bitmaps_stay_inside_the_font_bitmap),

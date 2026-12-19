@@ -333,6 +333,7 @@ STR_BUTTONS_UNLOCKED = Knoppen ontgrendeld
 STR_LOCKED_HINT = Play+Power vasthouden
 STR_SETTINGS_SAFE_START_VOLUME = Veilig startvolume
 STR_REWIND_ON_RESUME = Terugspoelen bij hervatten
+STR_RESUME_ON_REPLUG = Hervatten bij opnieuw aansluiten
 STR_VOLUME_LOWERED = Volume verlaagd
 STR_SETTINGS_BACKUP = Back-up van instellingen
 STR_BACK_UP = Back-up maken

@@ -88,6 +88,8 @@ typedef struct Player {
     uint32_t paused_at_ms;
     uint8_t rewind_pause;
     bool rewind_on_resume;
+    bool resume_on_replug;
+    bool unplugged_pause;
 } Player;
 
 extern const char PLAYER_RESUME_PATH[];

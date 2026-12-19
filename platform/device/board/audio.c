@@ -97,6 +97,8 @@ static AudioEngine engine;
 static EqualizerCurve equalizer_curve;
 static uint8_t crossfeed_level;
 static uint32_t transition_ms;
+static uint8_t fade_percent;
+static bool fade_configured;
 static DmaItem items[RING_BLOCKS];
 typedef struct TrackFile {
     HalFile open;
@@ -428,6 +430,9 @@ static void ensure_engine(void)
     audio_engine_set_equalizer(&engine, &equalizer_curve);
     audio_engine_set_crossfeed(&engine, crossfeed_level);
     audio_engine_set_transition(&engine, transition_ms);
+    if (fade_configured) {
+        audio_engine_set_fade(&engine, fade_percent);
+    }
     engine_ready = true;
 }
 
@@ -868,6 +873,15 @@ void hal_audio_set_crossfeed(uint8_t level)
     crossfeed_level = level <= 2 ? level : 0;
     if (engine_ready) {
         audio_engine_set_crossfeed(&engine, crossfeed_level);
+    }
+}
+
+void hal_audio_set_fade(uint8_t percent)
+{
+    fade_percent = percent > 100 ? 100 : percent;
+    fade_configured = true;
+    if (engine_ready) {
+        audio_engine_set_fade(&engine, fade_percent);
     }
 }
 

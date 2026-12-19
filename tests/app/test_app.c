@@ -56,9 +56,9 @@ enum {
     SETTINGS_FIRST_GROUP_INDEX = 4,
     SOUND_GAIN_ROW = 0,
     SOUND_REPLAY_GAIN_ROW = 4,
-    SOUND_CROSSFEED_ROW = 7,
-    SOUND_TRANSITIONS_ROW = 8,
-    SOUND_TRANSITION_LENGTH_ROW = 9,
+    SOUND_CROSSFEED_ROW = 8,
+    SOUND_TRANSITIONS_ROW = 9,
+    SOUND_TRANSITION_LENGTH_ROW = 10,
     DISPLAY_THEME_ROW = 0,
     DISPLAY_ACCENT_ROW = 1,
     DISPLAY_HIGHLIGHT_ROW = 2,
@@ -1758,6 +1758,11 @@ static void the_sleep_timer_turns_the_player_off(void)
     wait_ms(FIFTEEN_MINUTES_MS - 1000);
     CHECK(!app_charging());
     wait_ms(1000);
+    CHECK(!fake_hal_display_on());
+    CHECK_EQUAL(100, fake_hal_audio_fade());
+    wait_ms(2500);
+    CHECK_EQUAL(50, fake_hal_audio_fade());
+    wait_ms(2500);
     wait_ms(GOODBYE_MS);
     CHECK_EQUAL(0, fake_hal_power_off_count());
     CHECK(app_charging());
@@ -1765,6 +1770,24 @@ static void the_sleep_timer_turns_the_player_off(void)
 
 static const HalBattery ON_USB = {
     .known = true, .percent = 64, .millivolts = 3900, .usb_power = true, .charging = true};
+
+static void pressing_a_key_cancels_the_sleep_fade(void)
+{
+    start_app_with_library();
+    fake_hal_set_battery(ON_USB);
+    open_top_setting(SETTINGS_SLEEP_INDEX);
+    move_down(1);
+    tap(KEY_PLAY);
+    wait_ms(FIFTEEN_MINUTES_MS - 1000);
+    wait_ms(1000);
+    wait_ms(2500);
+    CHECK_EQUAL(50, fake_hal_audio_fade());
+    tap(KEY_BACK);
+    CHECK_EQUAL(100, fake_hal_audio_fade());
+    wait_ms(6000);
+    CHECK_EQUAL(0, fake_hal_power_off_count());
+    CHECK(!app_charging());
+}
 
 static void switching_off_on_usb_power_shows_the_charge_screen(void)
 {
@@ -1841,6 +1864,27 @@ static void an_empty_battery_saves_and_turns_the_player_off(void)
     CHECK(fake_hal_write_count() > writes);
     wait_ms(GOODBYE_MS);
     CHECK_EQUAL(1, fake_hal_power_off_count());
+}
+
+static void automatic_battery_saver_follows_the_charge_level(void)
+{
+    start_app_with_library();
+    fake_hal_set_battery((HalBattery){.known = true, .percent = 80, .millivolts = 3900});
+    wait_ms(300);
+    CHECK_EQUAL(POWER_MODE_NORMAL, app_effective_power_mode());
+    fake_hal_set_battery((HalBattery){.known = true, .percent = 10, .millivolts = 3600});
+    wait_ms(300);
+    CHECK_EQUAL(POWER_MODE_BATTERY_SAVER, app_effective_power_mode());
+    fake_hal_set_battery((HalBattery){.known = true, .percent = 20, .millivolts = 3700});
+    wait_ms(300);
+    CHECK_EQUAL(POWER_MODE_BATTERY_SAVER, app_effective_power_mode());
+    fake_hal_set_battery((HalBattery){.known = true, .percent = 30, .millivolts = 3800});
+    wait_ms(300);
+    CHECK_EQUAL(POWER_MODE_NORMAL, app_effective_power_mode());
+    fake_hal_set_battery(
+        (HalBattery){.known = true, .percent = 10, .millivolts = 3600, .usb_power = true});
+    wait_ms(300);
+    CHECK_EQUAL(POWER_MODE_NORMAL, app_effective_power_mode());
 }
 
 static void an_empty_battery_on_usb_power_keeps_playing(void)
@@ -4338,6 +4382,7 @@ int main(void)
         TEST_CASE(the_splash_ignores_keys_until_it_ends),
         TEST_CASE(the_splash_draws_over_the_home_screen),
         TEST_CASE(the_sleep_timer_turns_the_player_off),
+        TEST_CASE(pressing_a_key_cancels_the_sleep_fade),
         TEST_CASE(a_refused_track_says_why_it_was_skipped),
         TEST_CASE(music_folders_leaves_an_unticked_folder_out_of_the_rescan),
         TEST_CASE(toggling_music_folders_again_and_again_keeps_rescanning),
@@ -4365,6 +4410,7 @@ int main(void)
         TEST_CASE(a_full_card_says_it_is_full),
         TEST_CASE(an_empty_battery_saves_and_turns_the_player_off),
         TEST_CASE(an_empty_battery_on_usb_power_keeps_playing),
+        TEST_CASE(automatic_battery_saver_follows_the_charge_level),
         TEST_CASE(switching_off_on_usb_power_shows_the_charge_screen),
         TEST_CASE(the_charge_screen_goes_dark_and_a_key_lights_it),
         TEST_CASE(holding_power_on_the_charge_screen_turns_the_player_on),

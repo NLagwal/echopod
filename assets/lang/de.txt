@@ -332,6 +332,7 @@ STR_BUTTONS_UNLOCKED = Tasten entsperrt
 STR_LOCKED_HINT = Play+Power halten
 STR_SETTINGS_SAFE_START_VOLUME = Sichere Startlautstärke
 STR_REWIND_ON_RESUME = Bei Fortsetzung zurückspulen
+STR_RESUME_ON_REPLUG = Bei erneutem Anstecken fortsetzen
 STR_VOLUME_LOWERED = Lautstärke gesenkt
 STR_SETTINGS_BACKUP = Einstellungssicherung
 STR_BACK_UP = Sichern

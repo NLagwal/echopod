@@ -75,6 +75,7 @@ void settings_store_restore_playback(const SettingsStore *store, Player *player,
     player_set_shuffle(player, settings->shuffle, seed);
     player_set_repeat(player, settings->repeat);
     player->rewind_on_resume = settings->rewind_on_resume;
+    player->resume_on_replug = settings->resume_on_replug;
 }
 
 void settings_store_apply_hardware(const Settings *settings)
