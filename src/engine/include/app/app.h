@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stdint.h>
 
 #include "core/frame_stats.h"
 #include "core/strings.h"
@@ -18,6 +19,27 @@ struct ListenHistory;
 void app_release_audio(void);
 struct ListenHistory *app_history_to_export(void);
 void app_remember_dac_volume(uint8_t level);
+
+typedef enum AppDacState {
+    APP_DAC_WAITING,
+    APP_DAC_PAUSED,
+    APP_DAC_PLAYING,
+    APP_DAC_FAILED
+} AppDacState;
+
+typedef struct AppDacStatus {
+    uint32_t sample_rate;
+    uint8_t bits;
+    uint8_t volume;
+    uint8_t max_volume;
+    uint8_t battery_percent;
+    AppDacState state;
+    bool high_speed;
+    bool battery_known;
+    bool charging;
+} AppDacStatus;
+
+void app_dac_show(const AppDacStatus *status);
 
 typedef enum AppDacKey {
     APP_DAC_KEY_NONE,

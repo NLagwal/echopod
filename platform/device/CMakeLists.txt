@@ -170,6 +170,7 @@ set(ECHO_OVERLAY_IMPORTS
     app_dac_keys_start
     app_dac_keys_stop
     app_dac_next_key
+    app_dac_show
     app_remember_dac_volume
     app_show_notice
     board_audio_stream_attenuation

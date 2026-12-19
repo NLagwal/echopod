@@ -37,6 +37,7 @@
 #include "hal/power.h"
 #include "hal/system.h"
 #include "screens/charge_screen.h"
+#include "screens/dac_screen.h"
 #include "settings/rocker.h"
 #include "theme_store.h"
 #include "ui/backdrop.h"
@@ -198,6 +199,7 @@ typedef struct AppState {
     bool charging;
     uint32_t charge_lit_until_ms;
     HalBattery charge_battery;
+    AppDacStatus dac_status;
 } AppState;
 
 static AppState app;
@@ -1928,6 +1930,22 @@ void app_show_notice(const char *title, const char *message)
     }
     app.full_render = true;
     render((FrameDrawer){.draw = draw_notice, .context = screen}, false, NOTICE_STRIP_HEIGHT);
+    light_after_first_frame();
+}
+
+static void draw_dac(void *context, Canvas *canvas)
+{
+    dac_screen_draw(canvas, current_theme(), context);
+}
+
+void app_dac_show(const AppDacStatus *status)
+{
+    app.dac_status = *status;
+    if (!app.display_on) {
+        set_display(true);
+    }
+    app.full_render = true;
+    render((FrameDrawer){.draw = draw_dac, .context = &app.dac_status}, true, NOTICE_STRIP_HEIGHT);
     light_after_first_frame();
 }
 

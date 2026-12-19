@@ -14,6 +14,7 @@ add_library(echo_app STATIC
     theme_store.c
     screens/charge_screen.c
     screens/cover_flow_screen.c
+    screens/dac_screen.c
     screens/equalizer_screen.c
     screens/folders_screen.c
     screens/font_sample_screen.c
