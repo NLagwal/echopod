@@ -2176,6 +2176,50 @@ static void holding_menu_then_back_restores_brightness(void)
     CHECK(!saved_settings(&after));
 }
 
+static void holding_back_cycles_shuffle_and_repeat_and_release_applies(void)
+{
+    start_app_with_library();
+    play_first_album_track();
+    begin_hold(KEY_BACK);
+    tap(KEY_VOLUME_UP);
+    tap(KEY_VOLUME_DOWN);
+    CHECK_EQUAL(REPEAT_OFF, app_player_status().repeat);
+    CHECK_EQUAL(SHUFFLE_OFF, app_player_status().shuffle);
+    end_hold(KEY_BACK);
+    CHECK(title_is("Now Playing"));
+    PlayerStatus status = app_player_status();
+    CHECK_EQUAL(REPEAT_ALL, status.repeat);
+    CHECK_EQUAL(SHUFFLE_SONGS, status.shuffle);
+    Settings saved;
+    CHECK(saved_settings(&saved));
+    CHECK_EQUAL(REPEAT_ALL, saved.repeat);
+    CHECK_EQUAL(SHUFFLE_SONGS, saved.shuffle);
+}
+
+static void holding_back_then_play_cancels_shuffle_and_repeat(void)
+{
+    start_app_with_library();
+    play_first_album_track();
+    begin_hold(KEY_BACK);
+    tap(KEY_VOLUME_UP);
+    tap(KEY_PLAY);
+    end_hold(KEY_BACK);
+    CHECK(title_is("Now Playing"));
+    CHECK_EQUAL(REPEAT_OFF, app_player_status().repeat);
+    CHECK_EQUAL(SHUFFLE_OFF, app_player_status().shuffle);
+    Settings saved;
+    CHECK(!saved_settings(&saved));
+}
+
+static void an_unchanged_back_hold_on_now_playing_still_goes_home(void)
+{
+    start_app_with_library();
+    play_first_album_track();
+    begin_hold(KEY_BACK);
+    end_hold(KEY_BACK);
+    CHECK(title_is("EchoPod"));
+}
+
 static void an_unchanged_menu_hold_still_opens_settings(void)
 {
     start_app();
@@ -4709,6 +4753,9 @@ int main(void)
         TEST_CASE(holding_play_then_back_cancels_the_seek),
         TEST_CASE(holding_menu_previews_brightness_and_release_persists_it),
         TEST_CASE(holding_menu_then_back_restores_brightness),
+        TEST_CASE(holding_back_cycles_shuffle_and_repeat_and_release_applies),
+        TEST_CASE(holding_back_then_play_cancels_shuffle_and_repeat),
+        TEST_CASE(an_unchanged_back_hold_on_now_playing_still_goes_home),
         TEST_CASE(an_unchanged_menu_hold_still_opens_settings),
         TEST_CASE(holding_back_previews_a_page_and_release_keeps_it),
         TEST_CASE(holding_back_then_play_cancels_the_page_jump),

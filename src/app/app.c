@@ -45,6 +45,7 @@
 #include "ui/choice_screen.h"
 #include "ui/fade.h"
 #include "ui/header.h"
+#include "ui/icons.h"
 #include "ui/label.h"
 #include "ui/list_view.h"
 #include "ui/marquee.h"
@@ -134,7 +135,8 @@ typedef enum LayerKind {
     LAYER_HOLDING,
     LAYER_SCREEN,
     LAYER_BRIGHTNESS,
-    LAYER_PAGE
+    LAYER_PAGE,
+    LAYER_MODES
 } LayerKind;
 
 typedef struct AppLayer {
@@ -155,6 +157,10 @@ typedef struct AppLayer {
     bool adjust_held;
     uint32_t adjust_pressed_ms;
     uint32_t next_repeat_ms;
+    uint8_t mode_shuffle;
+    uint8_t mode_repeat;
+    uint8_t mode_last;
+    bool mode_touched;
 } AppLayer;
 
 typedef struct AppState {
@@ -964,6 +970,9 @@ static bool layer_anchor_available(Key key)
         return true;
     }
     if (key == KEY_BACK) {
+        if (screen == &app.screens.now_playing.screen) {
+            return player_status(&app.player).has_track;
+        }
         ListView *list = screen->layer_list;
         return list != NULL && layer_count(list) > list_view_rows(list);
     }
@@ -1008,6 +1017,20 @@ static void layer_adjust_key(Key key, bool fast, uint32_t now_ms)
                 layer->changed = true;
             }
         }
+    } else if (layer->kind == LAYER_MODES) {
+        if (direction > 0) {
+            layer->mode_repeat = layer->mode_repeat == REPEAT_OFF   ? REPEAT_ALL
+                                 : layer->mode_repeat == REPEAT_ALL ? REPEAT_ONE
+                                                                    : REPEAT_OFF;
+            layer->mode_last = 0;
+        } else {
+            layer->mode_shuffle = layer->mode_shuffle == SHUFFLE_OFF     ? SHUFFLE_SONGS
+                                  : layer->mode_shuffle == SHUFFLE_SONGS ? SHUFFLE_ALBUMS
+                                                                         : SHUFFLE_OFF;
+            layer->mode_last = 1;
+        }
+        layer->mode_touched = true;
+        layer->changed = true;
     }
     app.full_render = true;
     app.frame_stable = false;
@@ -1031,6 +1054,8 @@ static void layer_finish(bool commit, uint32_t now_ms)
     int original_top = layer->original_top;
     Key anchor = layer->anchor;
     bool fallback = layer->fallback_long && !changed && commit;
+    uint8_t mode_shuffle = layer->mode_shuffle;
+    uint8_t mode_repeat = layer->mode_repeat;
     *layer = (AppLayer){0};
     if (kind == LAYER_SCREEN) {
         if (hooks != NULL && hooks->finish != NULL) {
@@ -1055,6 +1080,23 @@ static void layer_finish(bool commit, uint32_t now_ms)
         list->selected = original_selected;
         list->top = original_top;
         list->selection_changed_ms = now_ms;
+    } else if (kind == LAYER_MODES && commit && changed) {
+        PlayerStatus status = player_status(&app.player);
+        Settings next = app.settings.settings;
+        next.volume = status.volume;
+        next.shuffle = (ShuffleMode)mode_shuffle;
+        next.repeat = (RepeatMode)mode_repeat;
+        if (!settings_store_save_candidate(&app.settings, &next)) {
+            toast_show(&app.toast, i18n_text(STR_SETTINGS_SAVE_FAILED), now_ms);
+        } else {
+            if (mode_shuffle != (uint8_t)status.shuffle) {
+                player_set_shuffle(&app.player, (ShuffleMode)mode_shuffle,
+                                   hal_clock_microseconds());
+            }
+            if (mode_repeat != (uint8_t)status.repeat) {
+                player_set_repeat(&app.player, (RepeatMode)mode_repeat);
+            }
+        }
     }
     app.full_render = true;
     app.frame_stable = false;
@@ -1101,17 +1143,28 @@ static void layer_activate(uint32_t now_ms)
         layer->changed = false;
         layer->fallback_long = true;
     } else if (layer->anchor == KEY_BACK) {
-        ListView *list = screen->layer_list;
-        if (list != NULL && layer_count(list) > list_view_rows(list)) {
-            layer->kind = LAYER_PAGE;
-            layer->list = list;
-            layer->original_selected = list->selected;
-            layer->original_top = list->top;
-            layer->page_rows = list_view_rows(list);
+        if (screen == &app.screens.now_playing.screen && player_status(&app.player).has_track) {
+            PlayerStatus status = player_status(&app.player);
+            layer->kind = LAYER_MODES;
+            layer->mode_shuffle = (uint8_t)status.shuffle;
+            layer->mode_repeat = (uint8_t)status.repeat;
+            layer->mode_last = 0;
+            layer->mode_touched = false;
             layer->changed = false;
             layer->fallback_long = true;
         } else {
-            layer->kind = LAYER_NONE;
+            ListView *list = screen->layer_list;
+            if (list != NULL && layer_count(list) > list_view_rows(list)) {
+                layer->kind = LAYER_PAGE;
+                layer->list = list;
+                layer->original_selected = list->selected;
+                layer->original_top = list->top;
+                layer->page_rows = list_view_rows(list);
+                layer->changed = false;
+                layer->fallback_long = true;
+            } else {
+                layer->kind = LAYER_NONE;
+            }
         }
     }
     if (layer->kind >= LAYER_SCREEN) {
@@ -1169,7 +1222,8 @@ static bool layer_transition(Key key, bool pressed, uint32_t time_ms)
         return true;
     }
     if (pressed) {
-        bool cancel = (layer->kind == LAYER_PAGE) ? key == KEY_PLAY : key == KEY_BACK;
+        bool cancel = (layer->kind == LAYER_PAGE || layer->kind == LAYER_MODES) ? key == KEY_PLAY
+                                                                                : key == KEY_BACK;
         if (cancel) {
             layer_finish(false, time_ms);
             return true;
@@ -1226,15 +1280,96 @@ static void layer_hud_box(Canvas *canvas, const Theme *theme, const char *text, 
                (Label){.area = label_centered_area(style.font, inner, text), .text = text});
 }
 
+static void layer_center_card(const Theme *theme, int height, int width, Rect *out)
+{
+    int screen_width = theme->metrics.screen_width;
+    int screen_height = theme->metrics.screen_height;
+    width = width < screen_width - 16 ? width : screen_width - 16;
+    height = height < screen_height - 16 ? height : screen_height - 16;
+    *out = (Rect){(screen_width - width) / 2, (screen_height - height) / 2, width, height};
+}
+
+static void layer_draw_brightness_bar(Canvas *canvas, const Theme *theme)
+{
+    Rect card;
+    layer_center_card(theme, 132, 46, &card);
+    box_draw(canvas, theme->colors, &theme->boxes->toast, card);
+    enum {
+        SEGMENTS = 10,
+        SEG_WIDTH = 14,
+        SEG_HEIGHT = 8,
+        SEG_GAP = 2
+    };
+    int height = SEGMENTS * SEG_HEIGHT + (SEGMENTS - 1) * SEG_GAP;
+    int left = card.x + (card.width - SEG_WIDTH) / 2;
+    int top = card.y + (card.height - height) / 2;
+    int level = app.layer.brightness_preview;
+    if (level < SETTINGS_BRIGHTNESS_MIN) {
+        level = SETTINGS_BRIGHTNESS_MIN;
+    }
+    if (level > SETTINGS_BRIGHTNESS_MAX) {
+        level = SETTINGS_BRIGHTNESS_MAX;
+    }
+    for (int segment = 0; segment < SEGMENTS; segment++) {
+        int y = top + (SEGMENTS - 1 - segment) * (SEG_HEIGHT + SEG_GAP);
+        Color color = segment < level ? theme->colors->header_text : theme->colors->text_tertiary;
+        canvas_fill_rect(canvas, (Rect){left, y, SEG_WIDTH, SEG_HEIGHT}, color);
+    }
+}
+
+static const StringId MODE_STATE_IDS[3] = {
+    [SHUFFLE_OFF] = STR_OFF,
+    [SHUFFLE_SONGS] = STR_SETTINGS_SONGS,
+    [SHUFFLE_ALBUMS] = STR_MENU_ALBUMS,
+};
+
+static const StringId REPEAT_STATE_IDS[3] = {
+    [REPEAT_OFF] = STR_OFF,
+    [REPEAT_ONE] = STR_SETTINGS_ONE,
+    [REPEAT_ALL] = STR_SETTINGS_ALL,
+};
+
+static void layer_draw_modes_card(Canvas *canvas, const Theme *theme)
+{
+    if (!app.layer.mode_touched) {
+        return;
+    }
+    Rect card;
+    layer_center_card(theme, 132, 112, &card);
+    box_draw(canvas, theme->colors, &theme->boxes->toast, card);
+    bool shuffle = app.layer.mode_last != 0;
+    uint8_t mode = shuffle ? app.layer.mode_shuffle : app.layer.mode_repeat;
+    Rect icon_area = {card.x, card.y + 14, card.width, 44};
+    if (shuffle) {
+        icon_draw_shuffle_scaled(canvas, icon_area, theme->colors->header_text, 4);
+    } else {
+        icon_draw_repeat_scaled(canvas, icon_area, theme->colors->header_text, mode == REPEAT_ONE,
+                                4);
+    }
+    StringId action = shuffle ? STR_SETTINGS_SHUFFLE : STR_SETTINGS_REPEAT;
+    StringId state = shuffle ? MODE_STATE_IDS[mode < SHUFFLE_MODE_COUNT ? mode : 0]
+                             : REPEAT_STATE_IDS[mode < REPEAT_MODE_COUNT ? mode : 0];
+    Rect label_area = {card.x + 4, card.y + 62, card.width - 8, 20};
+    TextStyle label_style = {.font = theme->fonts.body, .color = theme->colors->text_secondary};
+    label_draw(canvas, label_style,
+               (Label){.area = label_centered_area(label_style.font, label_area, i18n_text(action)),
+                       .text = i18n_text(action)});
+    Rect state_area = {card.x + 4, card.y + 86, card.width - 8, 24};
+    TextStyle state_style = {.font = theme->fonts.title,
+                             .color = mode == 0 ? theme->colors->text_secondary
+                                                : theme->colors->header_text};
+    label_draw(canvas, state_style,
+               (Label){.area = label_centered_area(state_style.font, state_area, i18n_text(state)),
+                       .text = i18n_text(state)});
+}
+
 static void layer_draw_hud(Canvas *canvas, const Theme *theme)
 {
     char text[STATUS_BAR_SLEEP_CAPACITY + 32];
     if (app.layer.kind == LAYER_BRIGHTNESS) {
-        StringBuilder builder = string_builder_make(text, sizeof text);
-        string_builder_append(&builder, i18n_text(STR_SETTINGS_BRIGHTNESS));
-        string_builder_append_char(&builder, ' ');
-        string_builder_append_unsigned(&builder, app.layer.brightness_preview);
-        layer_hud_box(canvas, theme, text, false);
+        layer_draw_brightness_bar(canvas, theme);
+    } else if (app.layer.kind == LAYER_MODES) {
+        layer_draw_modes_card(canvas, theme);
     } else if (app.layer.kind == LAYER_PAGE && app.layer.list != NULL) {
         int count = layer_count(app.layer.list);
         if (count <= 0) {
