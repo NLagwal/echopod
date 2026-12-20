@@ -81,9 +81,25 @@ static void a_held_suffix_holds_for_seconds(void)
     CHECK_EQUAL(SIM_SCRIPT_HELD_FRAMES, events[1].frame);
 }
 
+static void down_and_up_suffixes_hold_across_taps(void)
+{
+    SimScript script;
+    CHECK(sim_script_parse("play:down,up,play:up", &script));
+    CHECK(script.steps[0].down_only);
+    CHECK(script.steps[2].up_only);
+    SimScriptEvent events[SIM_SCRIPT_MAX_EVENTS];
+    CHECK_EQUAL(4, sim_script_schedule(&script, 0, events));
+    CHECK(events[0].pressed);
+    CHECK_EQUAL(SIM_SCRIPT_HOLD_FRAMES + SIM_SCRIPT_GAP_FRAMES, events[1].frame);
+    CHECK_EQUAL(KEY_VOLUME_DOWN, events[1].key);
+    CHECK(!events[3].pressed);
+    CHECK_EQUAL(KEY_PLAY, events[3].key);
+}
+
 int main(void)
 {
     static const TestCase cases[] = {
+        TEST_CASE(down_and_up_suffixes_hold_across_taps),
         TEST_CASE(key_names_map_to_device_keys),
         TEST_CASE(a_long_suffix_holds_the_key),
         TEST_CASE(a_held_suffix_holds_for_seconds),

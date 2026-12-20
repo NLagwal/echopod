@@ -843,6 +843,7 @@ static Screen *open_level(BrowsePool *pool, int level, BrowseQuery query, Spoken
         .update = update,
         .draw = draw,
         .damage = take_damage,
+        .layer_list = &browse->list,
     };
     return &browse->screen;
 }

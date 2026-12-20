@@ -106,6 +106,7 @@ Screen *choice_screen_init(ChoiceScreen *choice, ChoiceConfig config)
         .update = update,
         .draw = draw,
         .damage = take_damage,
+        .layer_list = &choice->list,
     };
     return &choice->screen;
 }

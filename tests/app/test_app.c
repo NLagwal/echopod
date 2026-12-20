@@ -40,6 +40,7 @@ enum {
     START_MS = 1000,
     START_REFUSAL_SHOWN_MS = 5000,
     KEY_HOLD_MS = 30,
+    LONG_PRESS_MS = 600,
     FULL_FRAME_PIXELS = HAL_DISPLAY_WIDTH * HAL_DISPLAY_HEIGHT,
     HOME_DIAGNOSTICS_INDEX = 2,
     DIAGNOSTICS_FRAME_TIME_INDEX = 1,
@@ -199,6 +200,20 @@ static void step(void)
 {
     fake_hal_set_milliseconds(now_ms);
     app_step();
+}
+
+static void begin_hold(Key key)
+{
+    fake_hal_queue_transition(key, true, now_ms);
+    now_ms += LONG_PRESS_MS + 100;
+    step();
+}
+
+static void end_hold(Key key)
+{
+    fake_hal_queue_transition(key, false, now_ms);
+    now_ms += 10;
+    step();
 }
 
 static void tap(Key key)
@@ -2102,6 +2117,104 @@ static void holding_play_in_up_next_adds_the_playing_album_to_favorites(void)
     CHECK(toast_is("Removed from Favorites"));
 }
 
+static void holding_play_previews_a_seek_and_release_commits(void)
+{
+    start_app_with_library();
+    play_first_album_track();
+    fake_hal_audio_set_position(30000);
+    int seeks = fake_hal_audio_seek_count();
+    begin_hold(KEY_PLAY);
+    tap(KEY_VOLUME_UP);
+    tap(KEY_VOLUME_UP);
+    CHECK_EQUAL(seeks, fake_hal_audio_seek_count());
+    end_hold(KEY_PLAY);
+    CHECK_EQUAL(seeks + 1, fake_hal_audio_seek_count());
+    CHECK_EQUAL(40000u, fake_hal_audio_last_seek());
+}
+
+static void holding_play_then_back_cancels_the_seek(void)
+{
+    start_app_with_library();
+    play_first_album_track();
+    fake_hal_audio_set_position(30000);
+    int seeks = fake_hal_audio_seek_count();
+    begin_hold(KEY_PLAY);
+    tap(KEY_VOLUME_UP);
+    tap(KEY_BACK);
+    end_hold(KEY_PLAY);
+    CHECK_EQUAL(seeks, fake_hal_audio_seek_count());
+}
+
+static void holding_menu_previews_brightness_and_release_persists_it(void)
+{
+    start_app_with_library();
+    uint8_t original = fake_hal_display_brightness();
+    Settings before;
+    CHECK(!saved_settings(&before));
+    begin_hold(KEY_MENU);
+    tap(KEY_VOLUME_UP);
+    CHECK_EQUAL(original + 1, fake_hal_display_brightness());
+    Settings during;
+    CHECK(!saved_settings(&during));
+    end_hold(KEY_MENU);
+    Settings after;
+    CHECK(saved_settings(&after));
+    CHECK_EQUAL(original + 1, after.brightness);
+}
+
+static void holding_menu_then_back_restores_brightness(void)
+{
+    start_app_with_library();
+    uint8_t original = fake_hal_display_brightness();
+    begin_hold(KEY_MENU);
+    tap(KEY_VOLUME_UP);
+    CHECK_EQUAL(original + 1, fake_hal_display_brightness());
+    tap(KEY_BACK);
+    CHECK_EQUAL(original, fake_hal_display_brightness());
+    end_hold(KEY_MENU);
+    Settings after;
+    CHECK(!saved_settings(&after));
+}
+
+static void an_unchanged_menu_hold_still_opens_settings(void)
+{
+    start_app();
+    begin_hold(KEY_MENU);
+    end_hold(KEY_MENU);
+    CHECK(title_is("Settings"));
+}
+
+static void holding_back_previews_a_page_and_release_keeps_it(void)
+{
+    start_app_with_library();
+    open_top_setting(SETTINGS_FIRST_GROUP_INDEX + (int)SETTINGS_SOUND);
+    CHECK(title_is("Sound"));
+    begin_hold(KEY_BACK);
+    tap(KEY_VOLUME_UP);
+    end_hold(KEY_BACK);
+    CHECK(title_is("Sound"));
+}
+
+static void holding_back_then_play_cancels_the_page_jump(void)
+{
+    start_app_with_library();
+    open_top_setting(SETTINGS_FIRST_GROUP_INDEX + (int)SETTINGS_SOUND);
+    begin_hold(KEY_BACK);
+    tap(KEY_VOLUME_UP);
+    tap(KEY_PLAY);
+    end_hold(KEY_BACK);
+    CHECK(title_is("Sound"));
+}
+
+static void an_unchanged_back_hold_still_goes_home(void)
+{
+    start_app_with_library();
+    open_top_setting(SETTINGS_FIRST_GROUP_INDEX + (int)SETTINGS_SOUND);
+    begin_hold(KEY_BACK);
+    end_hold(KEY_BACK);
+    CHECK(title_is("EchoPod"));
+}
+
 static void a_toast_disappears_after_a_while(void)
 {
     start_app_with_library();
@@ -3350,8 +3463,10 @@ static void synced_lyrics_beside_a_track_follow_its_position(void)
     fake_hal_audio_set_position(9500);
     wait_ms(500);
     CHECK_EQUAL(0, strcmp("Pouring rain", app_now_playing_lyric()));
-    hold(KEY_PLAY);
+    begin_hold(KEY_PLAY);
     CHECK(app_now_playing_lyric() == NULL);
+    end_hold(KEY_PLAY);
+    CHECK(app_now_playing_lyric() != NULL);
 }
 
 static void lyrics_in_capitals_are_found_and_the_setting_hides_them(void)
@@ -3396,10 +3511,11 @@ static void the_playing_row_of_up_next_opens_and_closes_the_lyrics_page(void)
         fake_hal_audio_set_position(position);
         wait_ms(20);
     }
-    hold(KEY_PLAY);
+    begin_hold(KEY_PLAY);
     CHECK(!app_now_playing_shows_lyrics_page());
     tap(KEY_BACK);
     CHECK(app_now_playing_shows_lyrics_page());
+    end_hold(KEY_PLAY);
     tap(KEY_BACK);
     CHECK(title_is("Now Playing"));
     CHECK(!app_now_playing_shows_lyrics_page());
@@ -3508,7 +3624,7 @@ static void reach_shot_state(ShotState state)
         wait_ms(NOW_PLAYING_BADGE_MS);
         break;
     case SHOT_SCRUBBING:
-        hold(KEY_PLAY);
+        begin_hold(KEY_PLAY);
         move_down(2);
         break;
     case SHOT_VOLUME:
@@ -3551,9 +3667,9 @@ static uint32_t shot_hash(ShotSetup setup)
 }
 
 static const uint32_t STANDARD_SHOT_HASHES[SHOT_LAYOUT_COUNT][SHOT_STATE_COUNT] = {
-    {0xD85EFC32U, 0xB6900B31U, 0x5C6D94A2U, 0xEEF8309CU, 0x02C98651U, 0xB9B220AEU, 0xF2A5A9BCU},
-    {0x6AAFCF5FU, 0x4399E6B7U, 0x64CAA383U, 0x15AB758AU, 0x0E3E4DDFU, 0xD613A892U, 0x1ECD6D48U},
-    {0x8F200FC4U, 0x0FD22AA3U, 0xB65AB530U, 0x0925EE81U, 0x426118CBU, 0x7E22F99DU, 0x18AF1BF7U},
+    {0xD85EFC32U, 0xB6900B31U, 0x290E3A03U, 0xEEF8309CU, 0x02C98651U, 0xB9B220AEU, 0xF2A5A9BCU},
+    {0x6AAFCF5FU, 0x4399E6B7U, 0x06C71B2EU, 0x15AB758AU, 0x0E3E4DDFU, 0xD613A892U, 0x1ECD6D48U},
+    {0x8F200FC4U, 0x0FD22AA3U, 0xF73DCB61U, 0x0925EE81U, 0x426118CBU, 0x7E22F99DU, 0x18AF1BF7U},
 };
 
 static void the_standard_now_playing_keeps_its_pixels(void)
@@ -3570,10 +3686,10 @@ static const uint8_t SHOT_FACES[2] = {NP_FACE_CASSETTE, NP_FACE_TURNTABLE};
 static const ShotLayout SHOT_LAYOUTS[2] = {SHOT_LANDSCAPE, SHOT_PORTRAIT};
 
 static const uint32_t FACE_SHOT_HASHES[2][2][SHOT_STATE_COUNT] = {
-    {{0x396A393BU, 0x597D1834U, 0x43849A9FU, 0xCFF2446DU, 0x597D1834U, 0x6D9C1AABU, 0x8012DFC1U},
-     {0xA645C254U, 0x3F3621E0U, 0xE0A0EB67U, 0x1F7EA59BU, 0x3F3621E0U, 0xA1865489U, 0x5F7ED099U}},
-    {{0x9ADECCFBU, 0xA280B960U, 0x636CB1C6U, 0x6E36D80DU, 0x1BBBB831U, 0xB728924DU, 0x848B2E48U},
-     {0x01E2A60BU, 0x17BDAA38U, 0x7D36264EU, 0x304BCF05U, 0xBEC6BF09U, 0x57F4736FU, 0xF6A14BE9U}},
+    {{0x396A393BU, 0x597D1834U, 0x9F003AD6U, 0xCFF2446DU, 0x597D1834U, 0x6D9C1AABU, 0x8012DFC1U},
+     {0xA645C254U, 0x3F3621E0U, 0x6B5D7C86U, 0x1F7EA59BU, 0x3F3621E0U, 0xA1865489U, 0x5F7ED099U}},
+    {{0x9ADECCFBU, 0xA280B960U, 0x6541FD5EU, 0x6E36D80DU, 0x1BBBB831U, 0xB728924DU, 0x848B2E48U},
+     {0x01E2A60BU, 0x17BDAA38U, 0x20015541U, 0x304BCF05U, 0xBEC6BF09U, 0x57F4736FU, 0xF6A14BE9U}},
 };
 
 static void the_cassette_and_turntable_frames_keep_their_pixels_in_every_state(void)
@@ -4589,6 +4705,14 @@ int main(void)
         TEST_CASE(holding_play_in_favorites_removes_the_album),
         TEST_CASE(favorites_survive_a_restart),
         TEST_CASE(holding_play_in_up_next_adds_the_playing_album_to_favorites),
+        TEST_CASE(holding_play_previews_a_seek_and_release_commits),
+        TEST_CASE(holding_play_then_back_cancels_the_seek),
+        TEST_CASE(holding_menu_previews_brightness_and_release_persists_it),
+        TEST_CASE(holding_menu_then_back_restores_brightness),
+        TEST_CASE(an_unchanged_menu_hold_still_opens_settings),
+        TEST_CASE(holding_back_previews_a_page_and_release_keeps_it),
+        TEST_CASE(holding_back_then_play_cancels_the_page_jump),
+        TEST_CASE(an_unchanged_back_hold_still_goes_home),
         TEST_CASE(a_toast_disappears_after_a_while),
         TEST_CASE(playlists_open_from_the_music_menu),
         TEST_CASE(holding_play_on_a_folder_adds_it_to_playlists),

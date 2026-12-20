@@ -251,6 +251,7 @@ Screen *equalizer_screen_init(EqualizerScreen *equalizer, EqualizerConfig config
         .update = update_picker,
         .draw = draw_picker,
         .damage = take_damage,
+        .layer_list = &equalizer->list,
     };
     return &equalizer->screen;
 }

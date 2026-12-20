@@ -89,6 +89,7 @@ typedef struct NowPlayingScreen {
     NowPlayingConfig config;
     PlayerStatus status;
     bool scrubbing;
+    bool scrub_moved;
     uint32_t scrub_position_ms;
     bool has_text;
     uint16_t text_track;

@@ -240,6 +240,7 @@ Screen *folders_screen_init(FoldersScreen *folders, FoldersConfig config)
         .update = update,
         .draw = draw,
         .damage = take_damage,
+        .layer_list = &folders->list,
     };
     return &folders->screen;
 }

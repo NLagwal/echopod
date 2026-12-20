@@ -7,6 +7,23 @@
 #include "gfx/canvas.h"
 
 typedef struct Screen Screen;
+struct ListView;
+
+typedef struct ScreenLayerHooks {
+    bool (*begin)(Screen *screen, uint32_t now_ms);
+    void (*adjust)(Screen *screen, int direction, bool fast, uint32_t now_ms);
+    void (*finish)(Screen *screen, bool commit, uint32_t now_ms);
+} ScreenLayerHooks;
+
+typedef struct ScreenLayerBinding {
+    Key anchor;
+    const ScreenLayerHooks *hooks;
+} ScreenLayerBinding;
+
+typedef struct ScreenLayers {
+    const ScreenLayerBinding *bindings;
+    uint8_t count;
+} ScreenLayers;
 
 typedef enum ScreenActionType {
     SCREEN_ACTION_NONE,
@@ -33,6 +50,8 @@ struct Screen {
     void (*update)(void *context, uint32_t now_ms);
     void (*draw)(void *context, Canvas *canvas);
     bool (*damage)(void *context, Rect *area);
+    const ScreenLayers *layers;
+    struct ListView *layer_list;
 };
 
 ScreenAction screen_action_none(void);

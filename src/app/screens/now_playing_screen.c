@@ -1282,11 +1282,70 @@ static void draw(void *context, Canvas *canvas)
     draw_details(now_playing, canvas, &layout);
 }
 
+static bool seek_layer_begin(Screen *screen, uint32_t now_ms)
+{
+    (void)now_ms;
+    NowPlayingScreen *now_playing = screen->context;
+    now_playing->status = player_status(now_playing->config.player);
+    if (!now_playing->status.has_track) {
+        return false;
+    }
+    now_playing->scrubbing = true;
+    now_playing->scrub_moved = false;
+    now_playing->scrub_position_ms = now_playing->status.position_ms;
+    return true;
+}
+
+static void seek_layer_adjust(Screen *screen, int direction, bool fast, uint32_t now_ms)
+{
+    (void)now_ms;
+    NowPlayingScreen *now_playing = screen->context;
+    if (!now_playing->scrubbing) {
+        return;
+    }
+    int32_t step = fast ? NOW_PLAYING_SCRUB_FAST_STEP_MS : NOW_PLAYING_SCRUB_STEP_MS;
+    uint32_t before = now_playing->scrub_position_ms;
+    now_playing->scrub_position_ms = now_playing_scrub_target(
+        before, now_playing->status.duration_ms, direction < 0 ? -step : step);
+    if (now_playing->scrub_position_ms != before) {
+        now_playing->scrub_moved = true;
+    }
+}
+
+static void seek_layer_finish(Screen *screen, bool commit, uint32_t now_ms)
+{
+    (void)now_ms;
+    NowPlayingScreen *now_playing = screen->context;
+    if (!now_playing->scrubbing) {
+        return;
+    }
+    uint32_t target = now_playing->scrub_position_ms;
+    bool moved = now_playing->scrub_moved;
+    now_playing->scrubbing = false;
+    now_playing->scrub_moved = false;
+    if (commit && moved) {
+        player_seek(now_playing->config.player, target);
+    }
+}
+
+static const ScreenLayerHooks SEEK_LAYER_HOOKS = {
+    .begin = seek_layer_begin, .adjust = seek_layer_adjust, .finish = seek_layer_finish};
+
+static const ScreenLayerBinding NOW_PLAYING_LAYER_BINDINGS[] = {
+    {.anchor = KEY_PLAY, .hooks = &SEEK_LAYER_HOOKS},
+};
+
+static const ScreenLayers NOW_PLAYING_LAYERS = {
+    .bindings = NOW_PLAYING_LAYER_BINDINGS,
+    .count = sizeof NOW_PLAYING_LAYER_BINDINGS / sizeof NOW_PLAYING_LAYER_BINDINGS[0],
+};
+
 Screen *now_playing_screen_init(NowPlayingScreen *now_playing, NowPlayingConfig config)
 {
     now_playing->config = config;
     now_playing->has_text = false;
     now_playing->scrubbing = false;
+    now_playing->scrub_moved = false;
     now_playing->scrub_position_ms = 0;
     now_playing->feedback = NOW_PLAYING_FEEDBACK_NONE;
     now_playing->feedback_started_ms = 0;
@@ -1302,6 +1361,7 @@ Screen *now_playing_screen_init(NowPlayingScreen *now_playing, NowPlayingConfig 
         .handle_key = handle_key,
         .update = update,
         .draw = draw,
+        .layers = &NOW_PLAYING_LAYERS,
     };
     return &now_playing->screen;
 }

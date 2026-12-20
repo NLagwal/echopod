@@ -178,6 +178,7 @@ Screen *menu_screen_init(MenuScreen *menu, MenuConfig config)
         .update = update,
         .draw = draw,
         .damage = take_damage,
+        .layer_list = &menu->list,
     };
     return &menu->screen;
 }

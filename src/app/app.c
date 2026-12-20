@@ -41,10 +41,12 @@
 #include "settings/rocker.h"
 #include "theme_store.h"
 #include "ui/backdrop.h"
+#include "ui/box.h"
 #include "ui/choice_screen.h"
 #include "ui/fade.h"
 #include "ui/header.h"
 #include "ui/label.h"
+#include "ui/list_view.h"
 #include "ui/marquee.h"
 #include "ui/message_screen.h"
 #include "ui/screen_stack.h"
@@ -127,9 +129,38 @@ static const KeyConfig DAC_KEY_CONFIG = {
         },
 };
 
+typedef enum LayerKind {
+    LAYER_NONE,
+    LAYER_HOLDING,
+    LAYER_SCREEN,
+    LAYER_BRIGHTNESS,
+    LAYER_PAGE
+} LayerKind;
+
+typedef struct AppLayer {
+    LayerKind kind;
+    Key anchor;
+    uint32_t anchor_at_ms;
+    Screen *screen;
+    const ScreenLayerHooks *hooks;
+    ListView *list;
+    int original_selected;
+    int original_top;
+    int page_rows;
+    uint8_t brightness_original;
+    uint8_t brightness_preview;
+    bool changed;
+    bool fallback_long;
+    Key adjust_key;
+    bool adjust_held;
+    uint32_t adjust_pressed_ms;
+    uint32_t next_repeat_ms;
+} AppLayer;
+
 typedef struct AppState {
     KeyTracker keys;
     KeyLock lock;
+    AppLayer layer;
     bool rocker_swapped[KEY_COUNT];
     uint32_t dac_volume_until_ms;
     ThemeColors colors;
@@ -370,6 +401,11 @@ static Key oriented_key(HalKeyTransition transition)
 #endif
 }
 
+static bool layer_transition(Key key, bool pressed, uint32_t time_ms);
+static void layer_update(uint32_t now_ms);
+static void layer_abort(uint32_t now_ms);
+static void layer_draw_hud(Canvas *canvas, const Theme *theme);
+
 static void read_input(void)
 {
     HalKeyTransition transition;
@@ -379,15 +415,18 @@ static void read_input(void)
             key_lock_transition(&app.lock, key, transition.pressed, transition.time_ms);
         switch (verdict) {
         case KEY_LOCK_PASS:
-            if (transition.pressed) {
-                key_tracker_key_down(&app.keys, key, transition.time_ms);
-            } else {
-                key_tracker_key_up(&app.keys, key, transition.time_ms);
+            if (!layer_transition(key, transition.pressed, transition.time_ms)) {
+                if (transition.pressed) {
+                    key_tracker_key_down(&app.keys, key, transition.time_ms);
+                } else {
+                    key_tracker_key_up(&app.keys, key, transition.time_ms);
+                }
             }
             break;
         case KEY_LOCK_COMBO_STARTED:
             key_tracker_cancel(&app.keys, KEY_PLAY);
             key_tracker_cancel(&app.keys, KEY_POWER);
+            layer_abort(transition.time_ms);
             break;
         case KEY_LOCK_REFUSED:
             toast_show(&app.toast, i18n_text(STR_LOCKED_HINT), transition.time_ms);
@@ -875,6 +914,347 @@ static bool mapped_playback(KeyEvent event, uint32_t now_ms)
     mapped_action(action, now_ms);
     return true;
 }
+static const ScreenLayerHooks *screen_layer_hooks(const Screen *screen, Key anchor)
+{
+    if (screen == NULL || screen->layers == NULL) {
+        return NULL;
+    }
+    for (uint8_t index = 0; index < screen->layers->count; index++) {
+        const ScreenLayerBinding *binding = &screen->layers->bindings[index];
+        if (binding->anchor == anchor) {
+            return binding->hooks;
+        }
+    }
+    return NULL;
+}
+
+static uint32_t layer_long_ms(Key key)
+{
+    uint32_t own = app.keys.config.long_press_ms[key];
+    return own != 0 ? own : app.keys.config.timing.long_press_ms;
+}
+
+static int layer_count(ListView *list)
+{
+    return list != NULL && list->model != NULL && list->model->count != NULL
+               ? list->model->count(list->model->context)
+               : 0;
+}
+
+static bool layer_anchor_available(Key key)
+{
+    Screen *screen = top_screen();
+    if (!app.display_on || app.charging || screen == NULL) {
+        return false;
+    }
+    if (key == KEY_PLAY) {
+        if (screen != &app.screens.now_playing.screen ||
+            settings_button_action(&app.settings.settings, PLAYBACK_PLAY_HOLD) !=
+                BUTTON_ACTION_DEFAULT) {
+            return false;
+        }
+        return screen_layer_hooks(screen, KEY_PLAY) != NULL;
+    }
+    if (key == KEY_MENU) {
+        if (screen == &app.screens.now_playing.screen &&
+            settings_button_action(&app.settings.settings, PLAYBACK_MENU_HOLD) !=
+                BUTTON_ACTION_DEFAULT) {
+            return false;
+        }
+        return true;
+    }
+    if (key == KEY_BACK) {
+        ListView *list = screen->layer_list;
+        return list != NULL && layer_count(list) > list_view_rows(list);
+    }
+    return false;
+}
+
+static void layer_adjust_key(Key key, bool fast, uint32_t now_ms)
+{
+    AppLayer *layer = &app.layer;
+    int direction = (key == KEY_VOLUME_UP || key == KEY_WHEEL_DOWN) ? 1 : -1;
+    if (layer->kind == LAYER_SCREEN) {
+        if (layer->hooks != NULL && layer->hooks->adjust != NULL) {
+            layer->hooks->adjust(layer->screen, direction, fast, now_ms);
+            layer->changed = true;
+        }
+    } else if (layer->kind == LAYER_BRIGHTNESS) {
+        int next = (int)layer->brightness_preview + direction;
+        if (next < SETTINGS_BRIGHTNESS_MIN) {
+            next = SETTINGS_BRIGHTNESS_MIN;
+        }
+        if (next > SETTINGS_BRIGHTNESS_MAX) {
+            next = SETTINGS_BRIGHTNESS_MAX;
+        }
+        if ((uint8_t)next != layer->brightness_preview) {
+            layer->brightness_preview = (uint8_t)next;
+            layer->changed = true;
+            hal_display_set_brightness(layer->brightness_preview);
+        }
+    } else if (layer->kind == LAYER_PAGE && layer->list != NULL) {
+        ListView *list = layer->list;
+        int count = layer_count(list);
+        if (count > 0) {
+            int target = list->selected + direction * layer->page_rows;
+            if (target < 0) {
+                target = 0;
+            }
+            if (target >= count) {
+                target = count - 1;
+            }
+            if (target != list->selected) {
+                list_view_select(list, target, now_ms);
+                layer->changed = true;
+            }
+        }
+    }
+    app.full_render = true;
+    app.frame_stable = false;
+    app.key_activity = true;
+}
+
+static void layer_finish(bool commit, uint32_t now_ms)
+{
+    AppLayer *layer = &app.layer;
+    if (layer->kind < LAYER_SCREEN) {
+        return;
+    }
+    LayerKind kind = layer->kind;
+    Screen *screen = layer->screen;
+    const ScreenLayerHooks *hooks = layer->hooks;
+    ListView *list = layer->list;
+    bool changed = layer->changed;
+    uint8_t original_brightness = layer->brightness_original;
+    uint8_t preview_brightness = layer->brightness_preview;
+    int original_selected = layer->original_selected;
+    int original_top = layer->original_top;
+    Key anchor = layer->anchor;
+    bool fallback = layer->fallback_long && !changed && commit;
+    *layer = (AppLayer){0};
+    if (kind == LAYER_SCREEN) {
+        if (hooks != NULL && hooks->finish != NULL) {
+            hooks->finish(screen, commit, now_ms);
+        }
+    } else if (kind == LAYER_BRIGHTNESS) {
+        if (commit) {
+            if (changed && preview_brightness != original_brightness) {
+                Settings next = app.settings.settings;
+                next.brightness = preview_brightness;
+                if (!settings_store_save_candidate(&app.settings, &next)) {
+                    hal_display_set_brightness(original_brightness);
+                    toast_show(&app.toast, i18n_text(STR_SETTINGS_SAVE_FAILED), now_ms);
+                }
+            } else {
+                hal_display_set_brightness(original_brightness);
+            }
+        } else {
+            hal_display_set_brightness(original_brightness);
+        }
+    } else if (kind == LAYER_PAGE && list != NULL && !commit) {
+        list->selected = original_selected;
+        list->top = original_top;
+        list->selection_changed_ms = now_ms;
+    }
+    app.full_render = true;
+    app.frame_stable = false;
+    app.key_activity = true;
+    if (fallback) {
+        KeyEvent event = {.key = anchor, .gesture = KEY_GESTURE_LONG_PRESS};
+        if (!mapped_playback(event, now_ms)) {
+            dispatch_to_screen(event, now_ms);
+        }
+    }
+}
+
+static void layer_abort(uint32_t now_ms)
+{
+    if (app.layer.kind >= LAYER_SCREEN) {
+        layer_finish(false, now_ms);
+    } else {
+        app.layer.kind = LAYER_NONE;
+    }
+}
+
+static void layer_activate(uint32_t now_ms)
+{
+    AppLayer *layer = &app.layer;
+    Screen *screen = layer->screen;
+    if (screen != top_screen()) {
+        layer->kind = LAYER_NONE;
+        return;
+    }
+    if (layer->anchor == KEY_PLAY) {
+        const ScreenLayerHooks *hooks = screen_layer_hooks(screen, KEY_PLAY);
+        if (hooks != NULL && hooks->begin != NULL && hooks->begin(screen, now_ms)) {
+            layer->kind = LAYER_SCREEN;
+            layer->hooks = hooks;
+            layer->changed = false;
+            layer->fallback_long = false;
+        } else {
+            layer->kind = LAYER_NONE;
+        }
+    } else if (layer->anchor == KEY_MENU) {
+        layer->kind = LAYER_BRIGHTNESS;
+        layer->brightness_original = app.settings.settings.brightness;
+        layer->brightness_preview = app.settings.settings.brightness;
+        layer->changed = false;
+        layer->fallback_long = true;
+    } else if (layer->anchor == KEY_BACK) {
+        ListView *list = screen->layer_list;
+        if (list != NULL && layer_count(list) > list_view_rows(list)) {
+            layer->kind = LAYER_PAGE;
+            layer->list = list;
+            layer->original_selected = list->selected;
+            layer->original_top = list->top;
+            layer->page_rows = list_view_rows(list);
+            layer->changed = false;
+            layer->fallback_long = true;
+        } else {
+            layer->kind = LAYER_NONE;
+        }
+    }
+    if (layer->kind >= LAYER_SCREEN) {
+        app.full_render = true;
+        app.frame_stable = false;
+        app.key_activity = true;
+    }
+}
+
+static bool layer_transition(Key key, bool pressed, uint32_t time_ms)
+{
+    AppLayer *layer = &app.layer;
+    if (layer->kind == LAYER_NONE) {
+        if (pressed && layer_anchor_available(key)) {
+            layer->kind = LAYER_HOLDING;
+            layer->anchor = key;
+            layer->anchor_at_ms = time_ms;
+            layer->screen = top_screen();
+            layer->fallback_long = false;
+            return true;
+        }
+        return false;
+    }
+    if (layer->kind == LAYER_HOLDING) {
+        if (key == layer->anchor) {
+            if (!pressed) {
+                if (deadline_reached(time_ms, layer->anchor_at_ms + layer_long_ms(key))) {
+                    layer_activate(time_ms);
+                    if (layer->kind >= LAYER_SCREEN) {
+                        layer_finish(true, time_ms);
+                    }
+                } else {
+                    Key anchor = layer->anchor;
+                    layer->kind = LAYER_NONE;
+                    key_tracker_key_down(&app.keys, anchor, time_ms);
+                    key_tracker_key_up(&app.keys, anchor, time_ms);
+                }
+            }
+            return true;
+        }
+        if (key == KEY_POWER && pressed) {
+            layer->kind = LAYER_NONE;
+            return false;
+        }
+        return false;
+    }
+    if (key == KEY_POWER) {
+        layer_finish(false, time_ms);
+        return false;
+    }
+    if (key == layer->anchor) {
+        if (!pressed) {
+            layer_finish(true, time_ms);
+        }
+        return true;
+    }
+    if (pressed) {
+        bool cancel = (layer->kind == LAYER_PAGE) ? key == KEY_PLAY : key == KEY_BACK;
+        if (cancel) {
+            layer_finish(false, time_ms);
+            return true;
+        }
+    }
+    if (key == KEY_VOLUME_UP || key == KEY_VOLUME_DOWN || key == KEY_WHEEL_UP ||
+        key == KEY_WHEEL_DOWN) {
+        if (pressed) {
+            layer->adjust_key = key;
+            layer->adjust_held = true;
+            layer->adjust_pressed_ms = time_ms;
+            layer->next_repeat_ms = time_ms + app.keys.config.timing.repeat_delay_ms;
+            layer_adjust_key(key, false, time_ms);
+        } else if (layer->adjust_held && layer->adjust_key == key) {
+            layer->adjust_held = false;
+        }
+        return true;
+    }
+    return true;
+}
+
+static void layer_update(uint32_t now_ms)
+{
+    AppLayer *layer = &app.layer;
+    if (layer->kind == LAYER_HOLDING) {
+        if (deadline_reached(now_ms, layer->anchor_at_ms + layer_long_ms(layer->anchor))) {
+            layer_activate(now_ms);
+        }
+        return;
+    }
+    if (layer->kind >= LAYER_SCREEN && layer->adjust_held &&
+        (layer->adjust_key == KEY_VOLUME_UP || layer->adjust_key == KEY_VOLUME_DOWN) &&
+        deadline_reached(now_ms, layer->next_repeat_ms)) {
+        layer_adjust_key(layer->adjust_key, true, now_ms);
+        layer->next_repeat_ms = now_ms + app.keys.config.timing.repeat_interval_ms;
+    }
+}
+
+static void layer_hud_box(Canvas *canvas, const Theme *theme, const char *text, bool top)
+{
+    TextStyle style = {.font = theme->fonts.body, .color = theme->colors->header_text};
+    int width = text_width(style.font, text) + 2 * theme->metrics.padding;
+    int max_width = theme->metrics.screen_width - 8;
+    width = width < max_width ? width : max_width;
+    int height = 24 < theme->metrics.screen_height ? 24 : theme->metrics.screen_height;
+    int y = top ? theme->metrics.header_height + 4 : theme->metrics.screen_height - height - 10;
+    if (y < 0) {
+        y = 0;
+    }
+    Rect area = {(theme->metrics.screen_width - width) / 2, y, width, height};
+    box_draw(canvas, theme->colors, &theme->boxes->toast, area);
+    Rect inner = {area.x + 1, area.y + 1, area.width - 2, area.height - 2};
+    label_draw(canvas, style,
+               (Label){.area = label_centered_area(style.font, inner, text), .text = text});
+}
+
+static void layer_draw_hud(Canvas *canvas, const Theme *theme)
+{
+    char text[STATUS_BAR_SLEEP_CAPACITY + 32];
+    if (app.layer.kind == LAYER_BRIGHTNESS) {
+        StringBuilder builder = string_builder_make(text, sizeof text);
+        string_builder_append(&builder, i18n_text(STR_SETTINGS_BRIGHTNESS));
+        string_builder_append_char(&builder, ' ');
+        string_builder_append_unsigned(&builder, app.layer.brightness_preview);
+        layer_hud_box(canvas, theme, text, false);
+    } else if (app.layer.kind == LAYER_PAGE && app.layer.list != NULL) {
+        int count = layer_count(app.layer.list);
+        if (count <= 0) {
+            return;
+        }
+        char selected[12];
+        char total[12];
+        StringBuilder left = string_builder_make(selected, sizeof selected);
+        string_builder_append_unsigned(&left, (uint32_t)(app.layer.list->selected + 1));
+        StringBuilder all = string_builder_make(total, sizeof total);
+        string_builder_append_unsigned(&all, (uint32_t)count);
+        StringBuilder builder = string_builder_make(text, sizeof text);
+        const char *arguments[] = {selected, total};
+        i18n_format(&builder, STR_MENU_POSITION_OF, arguments, 2);
+        int rows = list_view_rows(app.layer.list);
+        int in_view = app.layer.list->selected - app.layer.list->top;
+        layer_hud_box(canvas, theme, text, in_view >= rows / 2);
+    }
+}
+
 static void reset_sleep_fade(void)
 {
     app.sleep_fading = false;
@@ -1106,6 +1486,7 @@ static void draw_frame(void *context, Canvas *canvas)
         Theme dressed = dressed_theme(chrome_screen(screen));
         status_bar_draw(canvas, &dressed, state->status_bar);
     }
+    layer_draw_hud(canvas, current_theme());
     toast_draw(&state->toast, canvas, current_theme());
     if (state->options.show_frame_time) {
         FrameBreakdown breakdown = {
@@ -1472,6 +1853,7 @@ ECHO_STARTUP_CODE static void start_up(void)
     app.options = (AppOptions){.show_frame_time = false, .ignore_power_taps = false};
     app.stack.depth = 0;
     app.toast = (Toast){.visible = false};
+    app.layer = (AppLayer){0};
     app.powered_off = false;
     app.charging = false;
     app.frame_stable = false;
@@ -1906,17 +2288,23 @@ void app_step(void)
     key_tracker_update(&app.keys, now_ms);
     update_button_lock(now_ms);
     if (app.charging) {
+        layer_abort(now_ms);
         charge_step(now_ms);
         app.key_activity = false;
         return;
     }
+    layer_update(now_ms);
     if (fade_running()) {
+        layer_abort(now_ms);
         drain_key_events();
     } else {
         dispatch_key_events(now_ms);
     }
     follow_orientation();
     sync_effective_power_mode();
+    if (app.layer.kind != LAYER_NONE && app.layer.screen != top_screen()) {
+        layer_abort(now_ms);
+    }
     if (app.saying_goodbye && fade_finished(&app.goodbye, now_ms)) {
         finish_shut_down();
     }

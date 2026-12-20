@@ -17,6 +17,8 @@ static const KeyName KEY_NAMES[] = {
 
 static const char LONG_SUFFIX[] = ":long";
 static const char HELD_SUFFIX[] = ":held";
+static const char DOWN_SUFFIX[] = ":down";
+static const char UP_SUFFIX[] = ":up";
 
 static bool has_suffix(const char *start, size_t length, const char *suffix)
 {
@@ -29,12 +31,22 @@ static bool parse_step(const char *start, size_t length, SimScriptStep *step)
 {
     bool long_press = has_suffix(start, length, LONG_SUFFIX);
     bool held = has_suffix(start, length, HELD_SUFFIX);
-    size_t name_length = long_press || held ? length - strlen(LONG_SUFFIX) : length;
+    bool down_only = has_suffix(start, length, DOWN_SUFFIX);
+    bool up_only = has_suffix(start, length, UP_SUFFIX);
+    size_t suffix = long_press  ? strlen(LONG_SUFFIX)
+                    : held      ? strlen(HELD_SUFFIX)
+                    : down_only ? strlen(DOWN_SUFFIX)
+                    : up_only   ? strlen(UP_SUFFIX)
+                                : 0;
+    size_t name_length = length - suffix;
     for (size_t index = 0; index < sizeof KEY_NAMES / sizeof KEY_NAMES[0]; index++) {
         const char *name = KEY_NAMES[index].name;
         if (strlen(name) == name_length && strncmp(start, name, name_length) == 0) {
-            *step = (SimScriptStep){
-                .key = KEY_NAMES[index].key, .long_press = long_press, .held = held};
+            *step = (SimScriptStep){.key = KEY_NAMES[index].key,
+                                    .long_press = long_press,
+                                    .held = held,
+                                    .down_only = down_only,
+                                    .up_only = up_only};
             return true;
         }
     }
@@ -66,6 +78,16 @@ int sim_script_schedule(const SimScript *script, uint32_t first_frame, SimScript
     uint32_t frame = first_frame;
     for (int index = 0; index < script->count; index++) {
         const SimScriptStep *step = &script->steps[index];
+        if (step->down_only) {
+            events[count++] = (SimScriptEvent){.frame = frame, .key = step->key, .pressed = true};
+            frame += SIM_SCRIPT_HOLD_FRAMES + SIM_SCRIPT_GAP_FRAMES;
+            continue;
+        }
+        if (step->up_only) {
+            events[count++] = (SimScriptEvent){.frame = frame, .key = step->key, .pressed = false};
+            frame += SIM_SCRIPT_GAP_FRAMES;
+            continue;
+        }
         uint32_t hold = step->held         ? SIM_SCRIPT_HELD_FRAMES
                         : step->long_press ? SIM_SCRIPT_HOLD_FRAMES
                                            : SIM_SCRIPT_TAP_FRAMES;

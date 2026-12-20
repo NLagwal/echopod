@@ -35,7 +35,7 @@ STR_MENU_REPEAT_ONE = Upprepa en
 STR_MENU_REPEAT_ALL = Upprepa alla
 STR_MENU_POSITION_OF = {0} av {1}
 STR_MENU_VOLUME = Volym
-STR_MENU_SEEKING_HINT = Spolar · Play = hoppa
+STR_MENU_SEEKING_HINT = Spolar · släpp för att hoppa
 STR_MENU_RANDOM_ALBUM = Slumpat album
 STR_MENU_PLAY_ANY_ALBUM = Spela valfritt album
 STR_MENU_FAVORITES_SAVE_FAILED = Kunde inte spara favoriter

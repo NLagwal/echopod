@@ -18,6 +18,8 @@ typedef struct SimScriptStep {
     Key key;
     bool long_press;
     bool held;
+    bool down_only;
+    bool up_only;
 } SimScriptStep;
 
 typedef struct SimScript {

@@ -394,6 +394,7 @@ Screen *up_next_screen_init(UpNextScreen *up_next, UpNextConfig config)
         .update = update,
         .draw = draw,
         .damage = take_damage,
+        .layer_list = &up_next->list,
     };
     return &up_next->screen;
 }
