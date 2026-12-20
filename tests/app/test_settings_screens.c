@@ -428,6 +428,24 @@ static void a_failed_theme_save_restores_the_old_theme(void)
     CHECK(!theme_store_card());
 }
 
+static void previewing_an_accent_restores_and_a_failed_save_rolls_back(void)
+{
+    SettingsStore store;
+    start_with_theme(&store, THEME_DARK);
+    open_accent_choice();
+    CHECK(screens.choice.config.preview != NULL);
+    CHECK(screens.choice.config.cancel != NULL);
+    uint8_t original = store.settings.options[OPTION_ACCENT];
+    screens.choice.config.preview(screens.choice.config.context, 2);
+    CHECK_EQUAL(2, store.settings.options[OPTION_ACCENT]);
+    screens.choice.config.cancel(screens.choice.config.context);
+    CHECK_EQUAL(original, store.settings.options[OPTION_ACCENT]);
+    screens.choice.config.preview(screens.choice.config.context, 3);
+    fake_hal_set_card_missing(true);
+    screens.choice.config.choose(screens.choice.config.context, 3);
+    CHECK_EQUAL(original, store.settings.options[OPTION_ACCENT]);
+}
+
 static void hidden_rows_leave_the_other_display_rows_in_place(void)
 {
     SettingsStore store;
@@ -465,6 +483,7 @@ int main(void)
         TEST_CASE(previewing_a_theme_shows_it_and_cancel_restores_the_old_one),
         TEST_CASE(a_failed_brightness_save_keeps_the_old_level),
         TEST_CASE(a_failed_theme_save_restores_the_old_theme),
+        TEST_CASE(previewing_an_accent_restores_and_a_failed_save_rolls_back),
         TEST_CASE(hidden_rows_leave_the_other_display_rows_in_place),
     };
     return test_run_all(cases, TEST_CASE_COUNT(cases));

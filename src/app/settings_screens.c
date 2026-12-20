@@ -395,6 +395,38 @@ static void choose_language(void *context, int index)
     }
 }
 
+static bool previewable_option(int option)
+{
+    return option == OPTION_ACCENT || option == OPTION_HIGHLIGHT || option == OPTION_STATUS_BAR;
+}
+
+static void preview_slot_value(void *context, int index)
+{
+    const SettingChoice *choice = context;
+    SettingsScreens *screens = list_screens;
+    int option = (int)choice->slot - 1;
+    if (!previewable_option(option)) {
+        return;
+    }
+    if (!screens->preview_active || screens->preview_slot != (uint8_t)option) {
+        screens->preview_slot = (uint8_t)option;
+        screens->preview_original = screens->context.store->settings.options[option];
+        screens->preview_active = true;
+    }
+    screens->context.store->settings.options[option] = (uint8_t)index;
+}
+
+static void cancel_slot_preview(void *context)
+{
+    (void)context;
+    SettingsScreens *screens = list_screens;
+    if (!screens->preview_active) {
+        return;
+    }
+    screens->context.store->settings.options[screens->preview_slot] = screens->preview_original;
+    screens->preview_active = false;
+}
+
 static const uint8_t *option_of(const SettingChoice *choice)
 {
     return &list_screens->context.store->settings.options[choice->slot - 1];
@@ -415,11 +447,19 @@ static void choose_slot(void *context, int index)
     const SettingChoice *choice = context;
     SettingsContext *settings = &list_screens->context;
     *editable_option_of(choice) = (uint8_t)index;
+    bool saved;
     if (choice->slot - 1 == OPTION_USB_PROMPT || choice->slot - 1 == OPTION_REPLAY_GAIN ||
         choice->slot - 1 == OPTION_TRANSITION_LENGTH) {
-        apply_and_save(settings);
+        saved = apply_and_save(settings);
     } else {
-        save(settings);
+        saved = save(settings);
+    }
+    if (list_screens->preview_active) {
+        if (!saved) {
+            settings->store->settings.options[list_screens->preview_slot] =
+                list_screens->preview_original;
+        }
+        list_screens->preview_active = false;
     }
 }
 
@@ -660,6 +700,8 @@ static ScreenAction open_accent_choice(const SettingChoice *choice)
         .option_count = count,
         .current = current_accent,
         .choose = choose_slot,
+        .preview = preview_slot_value,
+        .cancel = cancel_slot_preview,
         .context = (void *)(uintptr_t)choice,
         .theme = screens->theme,
     };
@@ -725,6 +767,7 @@ static ScreenAction open_choice(void *context)
         return open_accent_choice(choice);
     }
     bool slot = choice->slot != 0;
+    bool preview = slot && previewable_option((int)choice->slot - 1);
     ChoiceConfig config = {
         .title = i18n_text(choice->title),
         .options = choice->plain_options,
@@ -732,8 +775,12 @@ static ScreenAction open_choice(void *context)
         .option_count = choice->option_count,
         .current = slot ? current_slot : choice->current,
         .choose = slot ? choose_slot : choice->choose,
-        .preview = !slot && choice->choose == choose_brightness ? preview_brightness : NULL,
-        .cancel = !slot && choice->choose == choose_brightness ? cancel_brightness : NULL,
+        .preview = !slot && choice->choose == choose_brightness ? preview_brightness
+                   : preview                                    ? preview_slot_value
+                                                                : NULL,
+        .cancel = !slot && choice->choose == choose_brightness ? cancel_brightness
+                  : preview                                    ? cancel_slot_preview
+                                                               : NULL,
         .context = slot ? (void *)(uintptr_t)choice : &screens->context,
         .theme = screens->theme,
     };
@@ -1069,8 +1116,13 @@ static void button_labels_build(SettingsScreens *screens)
         char *out = screens->buttons.labels[index];
         char *end = out + BUTTON_LABEL_BYTES - 1;
         out = button_label_part(out, end, i18n_text(label->name));
-        if (label->sign != 0 && out < end) {
-            *out++ = label->sign;
+        if (label->sign != 0) {
+            if (out < end) {
+                *out++ = ' ';
+            }
+            if (out < end) {
+                *out++ = label->sign;
+            }
         }
         if (out < end) {
             *out++ = ' ';

@@ -69,6 +69,9 @@ struct SettingsScreens {
     uint8_t shown;
     int theme_original;
     uint8_t theme_original_option;
+    uint8_t preview_slot;
+    uint8_t preview_original;
+    bool preview_active;
     MenuItem items[SETTINGS_TOP_COUNT];
     MenuItem rows[SETTINGS_GROUP_ROWS_MAX];
     union {
