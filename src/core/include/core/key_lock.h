@@ -14,6 +14,7 @@ typedef enum KeyLockVerdict {
 } KeyLockVerdict;
 typedef struct KeyLock {
     uint32_t combo_since_ms;
+    uint32_t combo_press_ms[2];
     uint8_t held;
     bool locked;
     bool combo;

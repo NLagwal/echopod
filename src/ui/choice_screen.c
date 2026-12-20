@@ -90,6 +90,18 @@ static bool take_damage(void *context, Rect *area)
     return list_view_take_damage(&choice->list, area);
 }
 
+static void layer_preview(void *context, int index)
+{
+    ChoiceScreen *choice = context;
+    if (choice->config.preview != NULL) {
+        choice->config.preview(choice->config.context, index);
+    }
+}
+
+static const ScreenLayers CHOICE_LAYERS = {
+    .preview = layer_preview,
+};
+
 Screen *choice_screen_init(ChoiceScreen *choice, ChoiceConfig config)
 {
     choice->config = config;
@@ -101,11 +113,14 @@ Screen *choice_screen_init(ChoiceScreen *choice, ChoiceConfig config)
         .title = config.title,
         .context = choice,
         .select_on_press = true,
+        .modal = true,
+        .blocks_menu = true,
         .enter = enter,
         .handle_key = handle_key,
         .update = update,
         .draw = draw,
         .damage = take_damage,
+        .layers = &CHOICE_LAYERS,
         .layer_list = &choice->list,
     };
     return &choice->screen;

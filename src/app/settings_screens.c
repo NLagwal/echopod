@@ -1079,6 +1079,9 @@ static void button_show(SettingsScreens *screens, bool action)
     ChoiceScreen *picker = &screens->buttons.picker;
     choice_screen_init(picker, config);
     picker->screen.handle_key = button_key;
+    if (action) {
+        picker->screen.layer_list = NULL;
+    }
     list_view_select(&picker->list, selected, picker->now_ms);
 }
 static ScreenAction button_select(void *context, int index)
@@ -1109,7 +1112,8 @@ static ScreenAction button_key(void *context, KeyEvent event, uint32_t now_ms)
 {
     ChoiceScreen *picker = context;
     SettingsScreens *screens = picker->config.context;
-    if (screens->buttons.action && navigation_from_key(event).intent == NAVIGATION_BACK) {
+    NavigationIntent intent = navigation_from_key(event).intent;
+    if (screens->buttons.action && (intent == NAVIGATION_BACK || intent == NAVIGATION_HOME)) {
         button_show(screens, false);
         return screen_action_none();
     }

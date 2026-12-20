@@ -23,6 +23,7 @@ typedef struct ScreenLayerBinding {
 typedef struct ScreenLayers {
     const ScreenLayerBinding *bindings;
     uint8_t count;
+    void (*preview)(void *context, int index);
 } ScreenLayers;
 
 typedef enum ScreenActionType {
@@ -45,6 +46,8 @@ struct Screen {
     bool hold_volume_keys;
     bool stays_on_wake;
     bool select_on_press;
+    bool modal;
+    bool blocks_menu;
     void (*enter)(void *context, uint32_t now_ms);
     ScreenAction (*handle_key)(void *context, KeyEvent event, uint32_t now_ms);
     void (*update)(void *context, uint32_t now_ms);

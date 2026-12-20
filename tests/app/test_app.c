@@ -3127,6 +3127,174 @@ static void start_app_with_settings(const Settings *settings)
     launch();
 }
 
+static void a_prompt_ignores_layer_holds(void)
+{
+    start_app_with_library();
+    app_choice_show("Computer found", USB_PROMPT_OPTIONS, 3, 1);
+    dac_press(KEY_MENU, 1000);
+    dac_release(KEY_MENU);
+    CHECK_EQUAL(-1, app_choice_step());
+    app_choice_close();
+    CHECK(title_is("EchoPod"));
+}
+
+static void dac_keys_ignore_layer_holds(void)
+{
+    start_app_with_library();
+    play_first_album_track();
+    CHECK(title_is("Now Playing"));
+    app_dac_keys_start();
+    dac_press(KEY_MENU, 1000);
+    dac_release(KEY_MENU);
+    CHECK_EQUAL(APP_DAC_KEY_NONE, app_dac_next_key());
+    app_dac_keys_stop();
+    CHECK(title_is("Now Playing"));
+}
+
+static void an_unrelated_key_cancels_a_layer_and_restores_it(void)
+{
+    start_app_with_library();
+    uint8_t original = fake_hal_display_brightness();
+    begin_hold(KEY_MENU);
+    tap(KEY_VOLUME_UP);
+    CHECK_EQUAL(original + 1, fake_hal_display_brightness());
+    tap(KEY_PLAY);
+    CHECK_EQUAL(original, fake_hal_display_brightness());
+    end_hold(KEY_MENU);
+    CHECK(title_is("EchoPod"));
+}
+
+static void page_layer_previews_and_restores_choice_values(void)
+{
+    start_app_with_library();
+    open_setting(SETTINGS_DISPLAY, DISPLAY_BRIGHTNESS_ROW);
+    CHECK(title_is("Brightness"));
+    uint8_t original = fake_hal_display_brightness();
+    begin_hold(KEY_BACK);
+    tap(KEY_VOLUME_UP);
+    CHECK(fake_hal_display_brightness() != original);
+    tap(KEY_PLAY);
+    CHECK_EQUAL(original, fake_hal_display_brightness());
+    end_hold(KEY_BACK);
+    CHECK(title_is("Brightness"));
+}
+
+static void page_layer_previews_and_restores_equalizer_presets(void)
+{
+    static const char PRESET[] = "Preamp: -1 dB\n"
+                                 "Filter 1: ON PK Fc 1000 Hz Gain 2 dB Q 1.5\n";
+    start_app_with_library();
+    char name[16];
+    char path[32];
+    for (int index = 0; index < 8; index++) {
+        snprintf(name, sizeof name, "P%d.txt", index);
+        snprintf(path, sizeof path, "/EQ/%s", name);
+        fake_hal_add_directory_entry("/EQ", name, false, false);
+        fake_hal_add_file(path, (const uint8_t *)PRESET, (uint32_t)(sizeof PRESET - 1));
+    }
+    open_top_setting(SETTINGS_EQUALIZER_INDEX);
+    CHECK(title_is("Equalizer"));
+    CHECK_EQUAL(0, fake_hal_equalizer().band_count);
+    begin_hold(KEY_BACK);
+    tap(KEY_VOLUME_UP);
+    CHECK(fake_hal_equalizer().band_count > 0);
+    tap(KEY_PLAY);
+    CHECK_EQUAL(0, fake_hal_equalizer().band_count);
+    end_hold(KEY_BACK);
+    CHECK(title_is("Equalizer"));
+}
+
+static void net_zero_mode_layer_does_not_write_settings(void)
+{
+    start_app_with_library();
+    play_first_album_track();
+    begin_hold(KEY_BACK);
+    tap(KEY_VOLUME_UP);
+    tap(KEY_VOLUME_UP);
+    tap(KEY_VOLUME_UP);
+    CHECK_EQUAL(REPEAT_OFF, app_player_status().repeat);
+    int writes = fake_hal_write_count();
+    end_hold(KEY_BACK);
+    CHECK(title_is("Now Playing"));
+    CHECK_EQUAL(writes, fake_hal_write_count());
+}
+
+static void brightness_layer_save_keeps_playback_state(void)
+{
+    start_app_with_library();
+    play_first_album_track();
+    tap(KEY_VOLUME_UP);
+    uint8_t volume = fake_hal_audio_volume();
+    uint8_t original = fake_hal_display_brightness();
+    begin_hold(KEY_MENU);
+    tap(KEY_VOLUME_UP);
+    end_hold(KEY_MENU);
+    Settings saved;
+    CHECK(saved_settings(&saved));
+    CHECK_EQUAL(volume, saved.volume);
+    CHECK_EQUAL(original + 1, saved.brightness);
+}
+
+static void custom_volume_buttons_follow_the_volume_swap_mapping(void)
+{
+    Settings settings = settings_defaults();
+    settings.options[OPTION_VOLUME_KEYS] = VOLUME_KEYS_VOLUME_ONLY;
+    settings.button_actions[PLAYBACK_VOLUME_UP_TAP] = BUTTON_ACTION_NONE;
+    settings.button_actions[PLAYBACK_VOLUME_DOWN_TAP] = BUTTON_ACTION_PLAY_PAUSE;
+    start_app_with_settings(&settings);
+    play_first_album_track();
+    CHECK_EQUAL(PLAYER_PLAYING, app_player_status().state);
+    tap(KEY_VOLUME_UP);
+    CHECK_EQUAL(PLAYER_PAUSED, app_player_status().state);
+}
+
+static void button_action_picker_long_back_returns_to_the_button_list(void)
+{
+    start_app_with_library();
+    open_setting(SETTINGS_BUTTONS, 4);
+    CHECK(title_is("Buttons"));
+    tap(KEY_PLAY);
+    CHECK(!title_is("Buttons"));
+    hold(KEY_BACK);
+    CHECK(title_is("Buttons"));
+}
+
+static void menu_shortcuts_do_not_escape_a_picker(void)
+{
+    start_app_with_library();
+    play_first_album_track();
+    hold_back();
+    open_setting(SETTINGS_DISPLAY, DISPLAY_BRIGHTNESS_ROW);
+    CHECK(title_is("Brightness"));
+    tap(KEY_MENU);
+    CHECK(title_is("Brightness"));
+    hold(KEY_MENU);
+    CHECK(title_is("Brightness"));
+}
+
+static void gain_toggle_button_action_rolls_back_on_save_failure(void)
+{
+    Settings settings = settings_defaults();
+    settings.button_actions[PLAYBACK_PLAY_TAP] = BUTTON_ACTION_GAIN_TOGGLE;
+    start_app_with_settings(&settings);
+    play_first_album_track();
+    CHECK(title_is("Now Playing"));
+    int gain = fake_hal_audio_gain();
+    fake_hal_set_card_missing(true);
+    tap(KEY_PLAY);
+    CHECK_EQUAL(gain, fake_hal_audio_gain());
+    CHECK(toast_is("Could not save settings"));
+}
+
+static void a_layer_anchor_keeps_the_display_awake_past_timeout(void)
+{
+    start_app_with_library();
+    fake_hal_queue_transition(KEY_MENU, true, now_ms);
+    now_ms += DEFAULT_TIMEOUT_MS + 1000;
+    step();
+    CHECK(fake_hal_display_on());
+}
+
 static void start_app_with_theme(ThemeSetup setup)
 {
     Settings settings = settings_defaults();
@@ -4787,6 +4955,18 @@ int main(void)
         TEST_CASE(holding_back_previews_a_page_and_release_keeps_it),
         TEST_CASE(holding_back_then_play_cancels_the_page_jump),
         TEST_CASE(an_unchanged_back_hold_still_goes_home),
+        TEST_CASE(a_prompt_ignores_layer_holds),
+        TEST_CASE(dac_keys_ignore_layer_holds),
+        TEST_CASE(an_unrelated_key_cancels_a_layer_and_restores_it),
+        TEST_CASE(page_layer_previews_and_restores_choice_values),
+        TEST_CASE(page_layer_previews_and_restores_equalizer_presets),
+        TEST_CASE(net_zero_mode_layer_does_not_write_settings),
+        TEST_CASE(brightness_layer_save_keeps_playback_state),
+        TEST_CASE(custom_volume_buttons_follow_the_volume_swap_mapping),
+        TEST_CASE(button_action_picker_long_back_returns_to_the_button_list),
+        TEST_CASE(menu_shortcuts_do_not_escape_a_picker),
+        TEST_CASE(gain_toggle_button_action_rolls_back_on_save_failure),
+        TEST_CASE(a_layer_anchor_keeps_the_display_awake_past_timeout),
         TEST_CASE(holding_back_at_a_list_boundary_does_not_go_home),
         TEST_CASE(holding_menu_at_max_brightness_does_not_fall_back_to_equalizer),
         TEST_CASE(a_toast_disappears_after_a_while),

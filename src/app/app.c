@@ -139,6 +139,12 @@ typedef enum LayerKind {
     LAYER_MODES
 } LayerKind;
 
+typedef enum InputMode {
+    INPUT_NORMAL,
+    INPUT_PROMPT,
+    INPUT_DAC
+} InputMode;
+
 typedef struct AppLayer {
     LayerKind kind;
     Key anchor;
@@ -151,11 +157,9 @@ typedef struct AppLayer {
     int page_rows;
     uint8_t brightness_original;
     uint8_t brightness_preview;
-    bool changed;
     bool fallback_long;
     Key adjust_key;
     bool adjust_held;
-    uint32_t adjust_pressed_ms;
     uint32_t next_repeat_ms;
     uint8_t mode_shuffle;
     uint8_t mode_repeat;
@@ -166,6 +170,7 @@ typedef struct AppLayer {
 typedef struct AppState {
     KeyTracker keys;
     KeyLock lock;
+    InputMode input_mode;
     AppLayer layer;
     bool rocker_swapped[KEY_COUNT];
     uint32_t dac_volume_until_ms;
@@ -417,11 +422,13 @@ static void read_input(void)
     HalKeyTransition transition;
     while (hal_input_next_transition(&transition)) {
         Key key = oriented_key(transition);
+        bool normal = app.input_mode == INPUT_NORMAL && !app.charging;
         KeyLockVerdict verdict =
-            key_lock_transition(&app.lock, key, transition.pressed, transition.time_ms);
+            normal ? key_lock_transition(&app.lock, key, transition.pressed, transition.time_ms)
+                   : KEY_LOCK_PASS;
         switch (verdict) {
         case KEY_LOCK_PASS:
-            if (!layer_transition(key, transition.pressed, transition.time_ms)) {
+            if (!normal || !layer_transition(key, transition.pressed, transition.time_ms)) {
                 if (transition.pressed) {
                     key_tracker_key_down(&app.keys, key, transition.time_ms);
                 } else {
@@ -593,7 +600,7 @@ static void start_charging(uint32_t now_ms)
     app.sleep_fading = false;
     app.sleep_fade_percent = 100;
     sync_effective_power_mode();
-    if (player_status(&app.player).state == PLAYER_PLAYING) {
+    if (app.player.state == PLAYER_PLAYING) {
         player_toggle_pause(&app.player);
     }
     player_release_output(&app.player);
@@ -668,35 +675,6 @@ static void use_screen_key_behaviors(void)
                              at_once ? KEY_BEHAVIOR_PRESS : KEY_BEHAVIOR_TAP_OR_HOLD);
 }
 
-static bool opens_now_playing(KeyEvent event)
-{
-    return event.key == KEY_MENU && event.gesture == KEY_GESTURE_PRESS &&
-           player_status(&app.player).has_track && top_screen() != &app.screens.now_playing.screen;
-}
-
-static bool settings_open(void)
-{
-    for (int index = 0; index < app.stack.depth; index++) {
-        if (app.stack.screens[index] == &app.screens.settings.menu.screen) {
-            return true;
-        }
-    }
-    return false;
-}
-
-static bool opens_settings(KeyEvent event)
-{
-    return event.key == KEY_MENU && event.gesture == KEY_GESTURE_LONG_PRESS &&
-           top_screen() != &app.screens.now_playing.screen && !settings_open();
-}
-
-static ScreenAction now_playing_action(void)
-{
-    return top_screen() == &app.screens.up_next.screen
-               ? screen_action_pop()
-               : screen_action_push(&app.screens.now_playing.screen);
-}
-
 static void start_slide(Screen *leaving, int depth_before, uint32_t now_ms)
 {
     if (top_screen() == leaving) {
@@ -722,14 +700,32 @@ static bool slide_running(void)
     return app.slide.active && !slide_finished(&app.slide, app.now_ms);
 }
 
+static bool settings_open(void)
+{
+    for (int index = 0; index < app.stack.depth; index++) {
+        if (app.stack.screens[index] == &app.screens.settings.menu.screen) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static void dispatch_to_screen(KeyEvent event, uint32_t now_ms)
 {
     Screen *screen = top_screen();
     int depth_before = screen_stack_depth(&app.stack);
-    ScreenAction action = opens_now_playing(event) ? now_playing_action()
-                          : opens_settings(event)
-                              ? screen_action_push(&app.screens.settings.menu.screen)
-                              : screen->handle_key(screen->context, event, now_ms);
+    bool menu = event.key == KEY_MENU && !screen->blocks_menu;
+    bool elsewhere = screen != &app.screens.now_playing.screen;
+    ScreenAction action;
+    if (menu && event.gesture == KEY_GESTURE_PRESS && app.player.has_track && elsewhere) {
+        action = screen == &app.screens.up_next.screen
+                     ? screen_action_pop()
+                     : screen_action_push(&app.screens.now_playing.screen);
+    } else if (menu && event.gesture == KEY_GESTURE_LONG_PRESS && elsewhere && !settings_open()) {
+        action = screen_action_push(&app.screens.settings.menu.screen);
+    } else {
+        action = screen->handle_key(screen->context, event, now_ms);
+    }
     if (screen_stack_apply(&app.stack, action, now_ms)) {
         use_screen_key_behaviors();
         start_slide(screen, depth_before, hal_clock_milliseconds());
@@ -738,9 +734,8 @@ static void dispatch_to_screen(KeyEvent event, uint32_t now_ms)
 
 static bool may_show_now_playing(void)
 {
-    PlayerStatus status = player_status(&app.player);
     Screen *top = top_screen();
-    return status.has_track && status.state == PLAYER_PLAYING &&
+    return app.player.has_track && app.player.state == PLAYER_PLAYING &&
            top != &app.screens.now_playing.screen && !top->stays_on_wake;
 }
 
@@ -817,13 +812,18 @@ static bool playback_button(KeyEvent event, PlaybackButton *button)
     *button = (PlaybackButton)((int)event.key * 2 + (held ? 1 : 0));
     return true;
 }
+static void settings_save_failed(uint32_t now_ms)
+{
+    toast_show(&app.toast, i18n_text(STR_SETTINGS_SAVE_FAILED), now_ms);
+}
+
 static void mapped_navigation(ButtonAction action, uint32_t now_ms)
 {
     app_wake();
     if (!app.display_on) {
         set_display(true);
     }
-    if (action == BUTTON_ACTION_UP_NEXT && !player_status(&app.player).has_track) {
+    if (action == BUTTON_ACTION_UP_NEXT && !app.player.has_track) {
         return;
     }
     Screen *screen = top_screen();
@@ -876,18 +876,23 @@ static void mapped_action(ButtonAction action, uint32_t now_ms)
         player_jump(&app.player, -NOW_PLAYING_SCRUB_STEP_MS);
         break;
     case BUTTON_ACTION_GAIN_TOGGLE: {
-        app.settings.settings.gain = app.settings.settings.gain == GAIN_LOW ? GAIN_HIGH : GAIN_LOW;
+        GainLevel before = app.settings.settings.gain;
+        app.settings.settings.gain = before == GAIN_LOW ? GAIN_HIGH : GAIN_LOW;
+        if (!settings_store_save(&app.settings)) {
+            app.settings.settings.gain = before;
+            settings_save_failed(now_ms);
+            break;
+        }
         settings_store_apply_hardware(&app.settings.settings);
-        settings_store_save(&app.settings);
         StringId text =
             app.settings.settings.gain == GAIN_HIGH ? STR_SETTINGS_HIGH : STR_SETTINGS_LOW;
         toast_show(&app.toast, i18n_text(text), now_ms);
         break;
     }
     case BUTTON_ACTION_FAVORITE_ALBUM: {
-        PlayerStatus status = player_status(&app.player);
         LibraryTrack track;
-        if (!status.has_track || !library_read_track(&app.library.library, status.track, &track)) {
+        if (!app.player.has_track ||
+            !library_read_track(&app.library.library, app.player.track, &track)) {
             toast_show(&app.toast, i18n_text(STR_MENU_NOTHING_IS_PLAYING), now_ms);
             break;
         }
@@ -905,6 +910,8 @@ static bool mapped_playback(KeyEvent event, uint32_t now_ms)
     if (app.display_on && top_screen() != &app.screens.now_playing.screen) {
         return false;
     }
+    event.key = rocker_key(event.key,
+                           rocker_turns_volume(app.settings.settings.options[OPTION_VOLUME_KEYS]));
     if (!playback_button(event, &button)) {
         return false;
     }
@@ -942,21 +949,19 @@ static uint32_t layer_long_ms(Key key)
 
 static int layer_count(ListView *list)
 {
-    return list != NULL && list->model != NULL && list->model->count != NULL
-               ? list->model->count(list->model->context)
-               : 0;
+    return list->model->count(list->model->context);
 }
 
 static ListView *layer_page_list(const Screen *screen)
 {
-    ListView *list = screen != NULL ? screen->layer_list : NULL;
+    ListView *list = screen->layer_list;
     return list != NULL && layer_count(list) > list_view_rows(list) ? list : NULL;
 }
 
 static bool layer_anchor_available(Key key)
 {
     Screen *screen = top_screen();
-    if (!app.display_on || app.charging || screen == NULL) {
+    if (!app.display_on || app.charging) {
         return false;
     }
     if (key == KEY_PLAY) {
@@ -965,21 +970,18 @@ static bool layer_anchor_available(Key key)
                 BUTTON_ACTION_DEFAULT) {
             return false;
         }
-        return screen_layer_hooks(screen, KEY_PLAY) != NULL;
+        app.layer.hooks = screen_layer_hooks(screen, KEY_PLAY);
+        return app.layer.hooks != NULL;
     }
     if (key == KEY_MENU) {
-        if (screen == &app.screens.now_playing.screen &&
-            settings_button_action(&app.settings.settings, PLAYBACK_MENU_HOLD) !=
-                BUTTON_ACTION_DEFAULT) {
-            return false;
-        }
-        return true;
+        return !screen->modal &&
+               !(screen == &app.screens.now_playing.screen &&
+                 settings_button_action(&app.settings.settings, PLAYBACK_MENU_HOLD) !=
+                     BUTTON_ACTION_DEFAULT);
     }
     if (key == KEY_BACK) {
-        if (screen == &app.screens.now_playing.screen) {
-            return player_status(&app.player).has_track;
-        }
-        return layer_page_list(screen) != NULL;
+        return screen == &app.screens.now_playing.screen ? app.player.has_track
+                                                         : layer_page_list(screen) != NULL;
     }
     return false;
 }
@@ -993,52 +995,45 @@ static void layer_adjust_key(Key key, bool fast, uint32_t now_ms)
     }
     int direction = (key == KEY_VOLUME_UP || key == KEY_WHEEL_DOWN) ? 1 : -1;
     if (layer->kind == LAYER_SCREEN) {
-        if (layer->hooks != NULL && layer->hooks->adjust != NULL) {
+        if (layer->hooks->adjust != NULL) {
             layer->hooks->adjust(layer->screen, direction, fast, now_ms);
-            layer->changed = true;
         }
     } else if (layer->kind == LAYER_BRIGHTNESS) {
         int next = (int)layer->brightness_preview + direction;
         if (next < SETTINGS_BRIGHTNESS_MIN) {
             next = SETTINGS_BRIGHTNESS_MIN;
-        }
-        if (next > SETTINGS_BRIGHTNESS_MAX) {
+        } else if (next > SETTINGS_BRIGHTNESS_MAX) {
             next = SETTINGS_BRIGHTNESS_MAX;
         }
         if ((uint8_t)next != layer->brightness_preview) {
             layer->brightness_preview = (uint8_t)next;
-            layer->changed = true;
             hal_display_set_brightness(layer->brightness_preview);
         }
-    } else if (layer->kind == LAYER_PAGE && layer->list != NULL) {
+    } else if (layer->kind == LAYER_PAGE) {
         ListView *list = layer->list;
         int count = layer_count(list);
         if (count > 0) {
             int target = list->selected + direction * layer->page_rows;
             if (target < 0) {
                 target = 0;
-            }
-            if (target >= count) {
+            } else if (target >= count) {
                 target = count - 1;
             }
             if (target != list->selected) {
                 list_view_select(list, target, now_ms);
-                layer->changed = true;
+                if (layer->screen->layers != NULL && layer->screen->layers->preview != NULL) {
+                    layer->screen->layers->preview(layer->screen->context, target);
+                }
             }
         }
     } else if (layer->kind == LAYER_MODES) {
         if (direction > 0) {
-            layer->mode_repeat = layer->mode_repeat == REPEAT_OFF   ? REPEAT_ALL
-                                 : layer->mode_repeat == REPEAT_ALL ? REPEAT_ONE
-                                                                    : REPEAT_OFF;
+            layer->mode_repeat = (uint8_t)((layer->mode_repeat + 2) % REPEAT_MODE_COUNT);
             layer->mode_last = 0;
         } else {
-            layer->mode_shuffle = layer->mode_shuffle == SHUFFLE_OFF     ? SHUFFLE_SONGS
-                                  : layer->mode_shuffle == SHUFFLE_SONGS ? SHUFFLE_ALBUMS
-                                                                         : SHUFFLE_OFF;
+            layer->mode_shuffle = (uint8_t)((layer->mode_shuffle + 1) % SHUFFLE_MODE_COUNT);
             layer->mode_last = 1;
         }
-        layer->changed = true;
     }
     app.full_render = true;
     app.frame_stable = false;
@@ -1052,39 +1047,49 @@ static void layer_finish(bool commit, uint32_t now_ms)
         return;
     }
     if (layer->kind == LAYER_SCREEN) {
-        if (layer->hooks != NULL && layer->hooks->finish != NULL) {
+        if (layer->hooks->finish != NULL) {
             layer->hooks->finish(layer->screen, commit, now_ms);
         }
     } else if (layer->kind == LAYER_BRIGHTNESS) {
-        if (commit && layer->changed && layer->brightness_preview != layer->brightness_original) {
+        if (commit && layer->brightness_preview != layer->brightness_original) {
             Settings next = app.settings.settings;
             next.brightness = layer->brightness_preview;
+            next.volume = app.player.volume;
+            next.shuffle = app.player.shuffle;
+            next.repeat = app.player.repeat;
             if (!settings_store_save_candidate(&app.settings, &next)) {
                 hal_display_set_brightness(layer->brightness_original);
-                toast_show(&app.toast, i18n_text(STR_SETTINGS_SAVE_FAILED), now_ms);
+                settings_save_failed(now_ms);
             }
         } else {
             hal_display_set_brightness(layer->brightness_original);
         }
-    } else if (layer->kind == LAYER_PAGE && layer->list != NULL && !commit) {
+    } else if (layer->kind == LAYER_PAGE && !commit) {
         layer->list->selected = layer->original_selected;
         layer->list->top = layer->original_top;
         layer->list->selection_changed_ms = now_ms;
-    } else if (layer->kind == LAYER_MODES && commit && layer->changed) {
-        PlayerStatus status = player_status(&app.player);
-        Settings next = app.settings.settings;
-        next.volume = status.volume;
-        next.shuffle = (ShuffleMode)layer->mode_shuffle;
-        next.repeat = (RepeatMode)layer->mode_repeat;
-        if (!settings_store_save_candidate(&app.settings, &next)) {
-            toast_show(&app.toast, i18n_text(STR_SETTINGS_SAVE_FAILED), now_ms);
-        } else {
-            if (layer->mode_shuffle != (uint8_t)status.shuffle) {
-                player_set_shuffle(&app.player, (ShuffleMode)layer->mode_shuffle,
-                                   hal_clock_microseconds());
-            }
-            if (layer->mode_repeat != (uint8_t)status.repeat) {
-                player_set_repeat(&app.player, (RepeatMode)layer->mode_repeat);
+        const ScreenLayers *layers = layer->screen->layers;
+        if (layers != NULL && layers->preview != NULL) {
+            layers->preview(layer->screen->context, layer->original_selected);
+        }
+    } else if (layer->kind == LAYER_MODES && commit) {
+        uint8_t shuffle = (uint8_t)app.player.shuffle;
+        uint8_t repeat = (uint8_t)app.player.repeat;
+        if (layer->mode_shuffle != shuffle || layer->mode_repeat != repeat) {
+            Settings next = app.settings.settings;
+            next.volume = app.player.volume;
+            next.shuffle = (ShuffleMode)layer->mode_shuffle;
+            next.repeat = (RepeatMode)layer->mode_repeat;
+            if (!settings_store_save_candidate(&app.settings, &next)) {
+                settings_save_failed(now_ms);
+            } else {
+                if (layer->mode_shuffle != shuffle) {
+                    player_set_shuffle(&app.player, (ShuffleMode)layer->mode_shuffle,
+                                       hal_clock_microseconds());
+                }
+                if (layer->mode_repeat != repeat) {
+                    player_set_repeat(&app.player, (RepeatMode)layer->mode_repeat);
+                }
             }
         }
     }
@@ -1120,11 +1125,10 @@ static void layer_activate(uint32_t now_ms)
         return;
     }
     if (layer->anchor == KEY_PLAY) {
-        const ScreenLayerHooks *hooks = screen_layer_hooks(screen, KEY_PLAY);
-        if (hooks != NULL && hooks->begin != NULL && hooks->begin(screen, now_ms)) {
+        const ScreenLayerHooks *hooks = layer->hooks;
+        if (hooks->begin != NULL && hooks->begin(screen, now_ms)) {
             layer->kind = LAYER_SCREEN;
             layer->hooks = hooks;
-            layer->changed = false;
             layer->fallback_long = false;
         } else {
             layer->kind = LAYER_NONE;
@@ -1133,17 +1137,14 @@ static void layer_activate(uint32_t now_ms)
         layer->kind = LAYER_BRIGHTNESS;
         layer->brightness_original = app.settings.settings.brightness;
         layer->brightness_preview = app.settings.settings.brightness;
-        layer->changed = false;
         layer->fallback_long = true;
     } else if (layer->anchor == KEY_BACK) {
-        if (screen == &app.screens.now_playing.screen && player_status(&app.player).has_track) {
-            PlayerStatus status = player_status(&app.player);
+        if (screen == &app.screens.now_playing.screen && app.player.has_track) {
             layer->kind = LAYER_MODES;
-            layer->mode_shuffle = (uint8_t)status.shuffle;
-            layer->mode_repeat = (uint8_t)status.repeat;
+            layer->mode_shuffle = (uint8_t)app.player.shuffle;
+            layer->mode_repeat = (uint8_t)app.player.repeat;
             layer->mode_last = 0;
             layer->touched = false;
-            layer->changed = false;
             layer->fallback_long = true;
         } else {
             ListView *list = layer_page_list(screen);
@@ -1153,7 +1154,6 @@ static void layer_activate(uint32_t now_ms)
                 layer->original_selected = list->selected;
                 layer->original_top = list->top;
                 layer->page_rows = list_view_rows(list);
-                layer->changed = false;
                 layer->fallback_long = true;
             } else {
                 layer->kind = LAYER_NONE;
@@ -1161,6 +1161,9 @@ static void layer_activate(uint32_t now_ms)
         }
     }
     if (layer->kind >= LAYER_SCREEN) {
+        for (int index = 0; index < KEY_COUNT; index++) {
+            key_tracker_cancel(&app.keys, (Key)index);
+        }
         app.full_render = true;
         app.frame_stable = false;
         app.key_activity = true;
@@ -1177,6 +1180,8 @@ static bool layer_transition(Key key, bool pressed, uint32_t time_ms)
             layer->anchor_at_ms = time_ms;
             layer->screen = top_screen();
             layer->fallback_long = false;
+            app.power.last_activity_ms = time_ms;
+            app.power.awake_ms = time_ms;
             return true;
         }
         return false;
@@ -1214,27 +1219,21 @@ static bool layer_transition(Key key, bool pressed, uint32_t time_ms)
         }
         return true;
     }
-    if (pressed) {
-        layer->touched = true;
-        bool cancel = (layer->kind == LAYER_PAGE || layer->kind == LAYER_MODES) ? key == KEY_PLAY
-                                                                                : key == KEY_BACK;
-        if (cancel) {
-            layer_finish(false, time_ms);
-            return true;
-        }
-    }
-    if (key == KEY_VOLUME_UP || key == KEY_VOLUME_DOWN || key == KEY_WHEEL_UP ||
-        key == KEY_WHEEL_DOWN) {
+    if (key != KEY_VOLUME_UP && key != KEY_VOLUME_DOWN && key != KEY_WHEEL_UP &&
+        key != KEY_WHEEL_DOWN) {
         if (pressed) {
-            layer->adjust_key = key;
-            layer->adjust_held = true;
-            layer->adjust_pressed_ms = time_ms;
-            layer->next_repeat_ms = time_ms + app.keys.config.timing.repeat_delay_ms;
-            layer_adjust_key(key, false, time_ms);
-        } else if (layer->adjust_held && layer->adjust_key == key) {
-            layer->adjust_held = false;
+            layer_finish(false, time_ms);
         }
         return true;
+    }
+    if (pressed) {
+        layer->touched = true;
+        layer->adjust_key = key;
+        layer->adjust_held = true;
+        layer->next_repeat_ms = time_ms + app.keys.config.timing.repeat_delay_ms;
+        layer_adjust_key(key, false, time_ms);
+    } else if (layer->adjust_held && layer->adjust_key == key) {
+        layer->adjust_held = false;
     }
     return true;
 }
@@ -1242,19 +1241,23 @@ static bool layer_transition(Key key, bool pressed, uint32_t time_ms)
 static void layer_update(uint32_t now_ms)
 {
     AppLayer *layer = &app.layer;
-    if (layer->kind == LAYER_HOLDING) {
-        if (deadline_reached(now_ms, layer->anchor_at_ms + layer_long_ms(layer->anchor))) {
-            layer_activate(now_ms);
-        }
+    if (layer->kind < LAYER_HOLDING) {
         return;
     }
-    if (layer->kind < LAYER_SCREEN) {
+    if (!app.display_on || app.charging || layer->screen != top_screen()) {
+        if (layer->kind == LAYER_HOLDING) {
+            layer->kind = LAYER_NONE;
+        } else {
+            layer_finish(false, now_ms);
+        }
         return;
     }
     app.power.last_activity_ms = now_ms;
     app.power.awake_ms = now_ms;
-    if (!app.display_on) {
-        layer_finish(false, now_ms);
+    if (layer->kind == LAYER_HOLDING) {
+        if (deadline_reached(now_ms, layer->anchor_at_ms + layer_long_ms(layer->anchor))) {
+            layer_activate(now_ms);
+        }
         return;
     }
     if (layer->adjust_held &&
@@ -1265,36 +1268,25 @@ static void layer_update(uint32_t now_ms)
     }
 }
 
+static void number_text(char *text, size_t capacity, uint32_t value);
+
 static void layer_hud_box(Canvas *canvas, const Theme *theme, const char *text, bool top)
 {
     TextStyle style = {.font = theme->fonts.body, .color = theme->colors->header_text};
     int width = text_width(style.font, text) + 2 * theme->metrics.padding;
     int max_width = theme->metrics.screen_width - 8;
     width = width < max_width ? width : max_width;
-    int height = 24 < theme->metrics.screen_height ? 24 : theme->metrics.screen_height;
-    int y = top ? theme->metrics.header_height + 4 : theme->metrics.screen_height - height - 10;
-    if (y < 0) {
-        y = 0;
-    }
-    Rect area = {(theme->metrics.screen_width - width) / 2, y, width, height};
+    int y = top ? theme->metrics.header_height + 4 : theme->metrics.screen_height - 24 - 10;
+    Rect area = {(theme->metrics.screen_width - width) / 2, y, width, 24};
     box_draw(canvas, theme->colors, &theme->boxes->toast, area);
-    Rect inner = {area.x + 1, area.y + 1, area.width - 2, area.height - 2};
     label_draw(canvas, style,
-               (Label){.area = label_centered_area(style.font, inner, text), .text = text});
-}
-
-static Rect layer_center_card(const Theme *theme, int height, int width)
-{
-    int screen_width = theme->metrics.screen_width;
-    int screen_height = theme->metrics.screen_height;
-    width = width < screen_width - 16 ? width : screen_width - 16;
-    height = height < screen_height - 16 ? height : screen_height - 16;
-    return (Rect){(screen_width - width) / 2, (screen_height - height) / 2, width, height};
+               (Label){.area = label_centered_area(style.font, area, text), .text = text});
 }
 
 static Rect layer_standard_card(Canvas *canvas, const Theme *theme)
 {
-    Rect card = layer_center_card(theme, 132, 112);
+    Rect card = {(theme->metrics.screen_width - 112) / 2, (theme->metrics.screen_height - 132) / 2,
+                 112, 132};
     box_draw(canvas, theme->colors, &theme->boxes->toast, card);
     return card;
 }
@@ -1316,12 +1308,6 @@ static void layer_draw_brightness_card(Canvas *canvas, const Theme *theme)
 {
     Rect card = layer_standard_card(canvas, theme);
     int level = app.layer.brightness_preview;
-    if (level < SETTINGS_BRIGHTNESS_MIN) {
-        level = SETTINGS_BRIGHTNESS_MIN;
-    }
-    if (level > SETTINGS_BRIGHTNESS_MAX) {
-        level = SETTINGS_BRIGHTNESS_MAX;
-    }
     icon_draw_mode(canvas, layer_card_icon_area(card), theme->colors->header_text,
                    MODE_ICON_BRIGHTNESS, (uint8_t)level, 4);
     layer_card_label(canvas, theme, card, i18n_text(STR_SETTINGS_BRIGHTNESS));
@@ -1362,8 +1348,7 @@ static void layer_draw_modes_card(Canvas *canvas, const Theme *theme)
     icon_draw_mode(canvas, layer_card_icon_area(card), theme->colors->header_text,
                    shuffle ? MODE_ICON_SHUFFLE : MODE_ICON_REPEAT, mode == REPEAT_ONE, 4);
     StringId action = shuffle ? STR_SETTINGS_SHUFFLE : STR_SETTINGS_REPEAT;
-    StringId state = shuffle ? MODE_STATE_IDS[mode < SHUFFLE_MODE_COUNT ? mode : 0]
-                             : REPEAT_STATE_IDS[mode < REPEAT_MODE_COUNT ? mode : 0];
+    StringId state = shuffle ? MODE_STATE_IDS[mode] : REPEAT_STATE_IDS[mode];
     layer_card_label(canvas, theme, card, i18n_text(action));
     Rect state_area = {card.x + 4, card.y + 86, card.width - 8, 24};
     TextStyle state_style = {.font = theme->fonts.title,
@@ -1384,17 +1369,12 @@ static void layer_draw_hud(Canvas *canvas, const Theme *theme)
         layer_draw_brightness_card(canvas, theme);
     } else if (app.layer.kind == LAYER_MODES) {
         layer_draw_modes_card(canvas, theme);
-    } else if (app.layer.kind == LAYER_PAGE && app.layer.list != NULL) {
+    } else if (app.layer.kind == LAYER_PAGE) {
         int count = layer_count(app.layer.list);
-        if (count <= 0) {
-            return;
-        }
         char selected[12];
         char total[12];
-        StringBuilder left = string_builder_make(selected, sizeof selected);
-        string_builder_append_unsigned(&left, (uint32_t)(app.layer.list->selected + 1));
-        StringBuilder all = string_builder_make(total, sizeof total);
-        string_builder_append_unsigned(&all, (uint32_t)count);
+        number_text(selected, sizeof selected, (uint32_t)(app.layer.list->selected + 1));
+        number_text(total, sizeof total, (uint32_t)count);
         StringBuilder builder = string_builder_make(text, sizeof text);
         const char *arguments[] = {selected, total};
         i18n_format(&builder, STR_MENU_POSITION_OF, arguments, 2);
@@ -1895,7 +1875,7 @@ static void draw_notice(void *context, Canvas *canvas)
 
 static void apply_safe_start_volume(void)
 {
-    uint8_t volume = player_status(&app.player).volume;
+    uint8_t volume = app.player.volume;
     uint8_t safe = settings_safe_start_volume(&app.settings.settings, volume);
     if (safe >= volume) {
         return;
@@ -2183,8 +2163,12 @@ void app_remember_dac_volume(uint8_t level)
 
 uint32_t app_dac_keys_start(void)
 {
+    uint32_t now_ms = hal_clock_milliseconds();
+    layer_abort(now_ms);
+    app.input_mode = INPUT_DAC;
+    app.lock.combo = false;
     key_tracker_init(&app.keys, &DAC_KEY_CONFIG);
-    app.dac_volume_until_ms = hal_clock_milliseconds();
+    app.dac_volume_until_ms = now_ms;
     return settings_screen_timeout_ms(&app.settings.settings);
 }
 
@@ -2253,6 +2237,10 @@ void app_choice_show(const char *title, const StringId *options, int count, int 
 {
     app.prompt_default = current;
     app.prompt_result = -1;
+    app.now_ms = hal_clock_milliseconds();
+    layer_abort(app.now_ms);
+    app.input_mode = INPUT_PROMPT;
+    app.lock.combo = false;
     ChoiceConfig config = {.title = title,
                            .options = NULL,
                            .option_ids = options,
@@ -2262,7 +2250,6 @@ void app_choice_show(const char *title, const StringId *options, int count, int 
                            .context = &app,
                            .theme = current_theme()};
     Screen *screen = choice_screen_init(&app.prompt, config);
-    app.now_ms = hal_clock_milliseconds();
     screen->enter(screen->context, app.now_ms);
     key_tracker_init(&app.keys, &KEY_CONFIG);
     key_tracker_set_behavior(&app.keys, KEY_PLAY, KEY_BEHAVIOR_PRESS);
@@ -2302,7 +2289,6 @@ int app_choice_step(void)
     hal_audio_service();
     read_input();
     key_tracker_update(&app.keys, now_ms);
-    update_button_lock(now_ms);
     follow_prompt_keys(now_ms);
     bool draw = app.display_on && (app.light_after_frame || app.key_activity || !app.frame_stable);
     if (draw) {
@@ -2327,6 +2313,7 @@ void app_choice_close(void)
 
 void app_dac_keys_stop(void)
 {
+    app.input_mode = INPUT_NORMAL;
     key_tracker_init(&app.keys, &KEY_CONFIG);
     if (screen_stack_depth(&app.stack) > 0) {
         use_screen_key_behaviors();

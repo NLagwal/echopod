@@ -50,6 +50,24 @@ static void a_late_second_key_does_not_start_the_combo(void)
     CHECK(!lock.locked);
     CHECK(!lock.combo);
 }
+static void a_locked_combo_unlocks_even_with_a_slow_second_key(void)
+{
+    KeyLock lock = {.locked = true};
+    CHECK_EQUAL(KEY_LOCK_REFUSED, key_lock_transition(&lock, KEY_PLAY, true, 100));
+    CHECK_EQUAL(KEY_LOCK_COMBO_STARTED, key_lock_transition(&lock, KEY_POWER, true, 1000));
+    CHECK(key_lock_update(&lock, 2000));
+    CHECK(!lock.locked);
+}
+static void releasing_and_repressing_starts_a_new_combo(void)
+{
+    KeyLock lock = {0};
+    key_lock_transition(&lock, KEY_PLAY, true, 100);
+    key_lock_transition(&lock, KEY_POWER, true, 500);
+    key_lock_transition(&lock, KEY_PLAY, false, 600);
+    key_lock_transition(&lock, KEY_POWER, false, 610);
+    key_lock_transition(&lock, KEY_PLAY, true, 700);
+    CHECK_EQUAL(KEY_LOCK_COMBO_STARTED, key_lock_transition(&lock, KEY_POWER, true, 800));
+}
 static void interrupt_clears_the_combo(void)
 {
     KeyLock lock = {0};
@@ -66,6 +84,8 @@ int main(void)
         TEST_CASE(holding_play_and_power_locks_and_unlocks),
         TEST_CASE(a_short_combo_does_not_toggle),
         TEST_CASE(a_late_second_key_does_not_start_the_combo),
+        TEST_CASE(a_locked_combo_unlocks_even_with_a_slow_second_key),
+        TEST_CASE(releasing_and_repressing_starts_a_new_combo),
         TEST_CASE(interrupt_clears_the_combo),
     };
     return test_run_all(cases, TEST_CASE_COUNT(cases));

@@ -1211,6 +1211,7 @@ static bool seek_layer_begin(Screen *screen, uint32_t now_ms)
     }
     now_playing->scrubbing = true;
     now_playing->scrub_moved = false;
+    now_playing->scrub_track = now_playing->status.track;
     now_playing->scrub_position_ms = now_playing->status.position_ms;
     return true;
 }
@@ -1240,15 +1241,23 @@ static void seek_layer_finish(Screen *screen, bool commit, uint32_t now_ms)
     }
     uint32_t target = now_playing->scrub_position_ms;
     bool moved = now_playing->scrub_moved;
+    uint16_t track = now_playing->scrub_track;
     now_playing->scrubbing = false;
     now_playing->scrub_moved = false;
-    if (commit && moved) {
-        player_seek(now_playing->config.player, target);
+    if (!commit || !moved) {
+        return;
+    }
+    Player *player = now_playing->config.player;
+    if (player->has_track && player->track == track) {
+        player_seek(player, target);
     }
 }
 
 static const ScreenLayerHooks SEEK_LAYER_HOOKS = {
-    .begin = seek_layer_begin, .adjust = seek_layer_adjust, .finish = seek_layer_finish};
+    .begin = seek_layer_begin,
+    .adjust = seek_layer_adjust,
+    .finish = seek_layer_finish,
+};
 
 static const ScreenLayerBinding NOW_PLAYING_LAYER_BINDINGS[] = {
     {.anchor = KEY_PLAY, .hooks = &SEEK_LAYER_HOOKS},
@@ -1265,6 +1274,7 @@ Screen *now_playing_screen_init(NowPlayingScreen *now_playing, NowPlayingConfig 
     now_playing->has_text = false;
     now_playing->scrubbing = false;
     now_playing->scrub_moved = false;
+    now_playing->scrub_track = 0;
     now_playing->scrub_position_ms = 0;
     now_playing->feedback = NOW_PLAYING_FEEDBACK_NONE;
     now_playing->feedback_started_ms = 0;

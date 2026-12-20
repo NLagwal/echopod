@@ -4,6 +4,10 @@ static bool combo_key(Key key)
 {
     return key == KEY_PLAY || key == KEY_POWER;
 }
+static int combo_index(Key key)
+{
+    return key == KEY_PLAY ? 0 : 1;
+}
 static bool held(const KeyLock *lock, Key key)
 {
     return (lock->held & (uint8_t)(1u << (unsigned)key)) != 0;
@@ -19,16 +23,17 @@ KeyLockVerdict key_lock_transition(KeyLock *lock, Key key, bool pressed, uint32_
     set_held(lock, key, pressed);
     if (combo_key(key)) {
         bool both = held(lock, KEY_PLAY) && held(lock, KEY_POWER);
-        if (pressed && !was_held && !lock->combo) {
-            if (both && now_ms - lock->combo_since_ms <= KEY_LOCK_COMBO_WINDOW_MS) {
+        if (pressed && !was_held) {
+            int index = combo_index(key);
+            if (both && !lock->combo &&
+                (lock->locked ||
+                 now_ms - lock->combo_press_ms[1 - index] <= KEY_LOCK_COMBO_WINDOW_MS)) {
                 lock->combo = true;
                 lock->combo_done = false;
                 lock->combo_since_ms = now_ms;
                 return KEY_LOCK_COMBO_STARTED;
             }
-            if (!both) {
-                lock->combo_since_ms = now_ms;
-            }
+            lock->combo_press_ms[index] = now_ms;
         }
         if (lock->combo) {
             if (pressed && !was_held && both && !lock->combo_done) {
@@ -56,7 +61,5 @@ bool key_lock_update(KeyLock *lock, uint32_t now_ms)
 void key_lock_interrupt(KeyLock *lock)
 {
     lock->combo = false;
-    lock->held =
-        (uint8_t)(lock->held & (uint8_t)~(uint8_t)((1u << KEY_POWER) | (1u << KEY_VOLUME_UP) |
-                                                   (1u << KEY_VOLUME_DOWN)));
+    lock->held = 0;
 }

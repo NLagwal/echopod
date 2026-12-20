@@ -102,6 +102,21 @@ static ScreenAction choose_preset(void *context, int index)
     return screen_action_pop();
 }
 
+static void preview_selection(void *context, int index)
+{
+    EqualizerScreen *equalizer = context;
+    if (index == 0) {
+        use_off(&equalizer->config);
+    } else if (index != equalizer->file_preview) {
+        equalizer->file_preview = index;
+        preview_file(equalizer, index);
+    }
+}
+
+static const ScreenLayers EQUALIZER_LAYERS = {
+    .preview = preview_selection,
+};
+
 static ScreenAction handle_picker_key(void *context, KeyEvent event, uint32_t now_ms)
 {
     EqualizerScreen *equalizer = context;
@@ -111,10 +126,8 @@ static ScreenAction handle_picker_key(void *context, KeyEvent event, uint32_t no
     int selected = equalizer->list.selected;
     if (selected == 0) {
         use_off(&equalizer->config);
-    } else if ((intent == NAVIGATION_NEXT || intent == NAVIGATION_PREVIOUS) &&
-               selected != equalizer->file_preview) {
-        equalizer->file_preview = selected;
-        preview_file(equalizer, selected);
+    } else if (intent == NAVIGATION_NEXT || intent == NAVIGATION_PREVIOUS) {
+        preview_selection(context, selected);
     }
     return leave(&equalizer->config, action);
 }
@@ -246,11 +259,13 @@ Screen *equalizer_screen_init(EqualizerScreen *equalizer, EqualizerConfig config
     equalizer->screen = (Screen){
         .title = i18n_text(STR_SETTINGS_EQUALIZER),
         .context = equalizer,
+        .blocks_menu = true,
         .enter = enter_picker,
         .handle_key = handle_picker_key,
         .update = update_picker,
         .draw = draw_picker,
         .damage = take_damage,
+        .layers = &EQUALIZER_LAYERS,
         .layer_list = &equalizer->list,
     };
     return &equalizer->screen;
