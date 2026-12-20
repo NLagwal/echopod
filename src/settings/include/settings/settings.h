@@ -213,6 +213,9 @@ typedef enum ButtonAction {
     BUTTON_ACTION_VOLUME_UP,
     BUTTON_ACTION_VOLUME_DOWN,
     BUTTON_ACTION_HOME,
+    BUTTON_ACTION_SEEK_FORWARD,
+    BUTTON_ACTION_SEEK_BACK,
+    BUTTON_ACTION_GAIN_TOGGLE,
     BUTTON_ACTION_COUNT
 } ButtonAction;
 typedef enum PlaybackButton {
@@ -256,10 +259,12 @@ enum {
     SETTINGS_V8_FILE_SIZE = 32,
     SETTINGS_V11_FILE_SIZE = 50,
     SETTINGS_BUTTONS_FIELD = 48,
-    SETTINGS_FILE_SIZE = 60,
     TRANSITION_LENGTH_OPTION_COUNT = 7,
     SETTINGS_DEFAULT_TRANSITION_LENGTH = 2,
-    CROSSFEED_LEVEL_COUNT = 4
+    CROSSFEED_LEVEL_COUNT = 4,
+    STEREO_WIDTH_COUNT = 4,
+    SETTINGS_V14_FILE_SIZE = 60,
+    SETTINGS_FILE_SIZE = 64
 };
 
 typedef struct Settings {
@@ -283,6 +288,8 @@ typedef struct Settings {
     bool rewind_on_resume;
     bool resume_on_replug;
     uint8_t crossfeed;
+    uint8_t stereo_width;
+    bool reverse_stereo;
     bool fade_transitions;
     PowerMode power_mode;
     uint8_t button_actions[PLAYBACK_BUTTON_COUNT];

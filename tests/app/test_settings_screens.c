@@ -20,10 +20,19 @@ static const char *const TOP[SETTINGS_TOP_COUNT] = {"Shuffle",     "Repeat",  "E
                                                     "Sleep timer", "Sound",   "Display",
                                                     "Library",     "Buttons", "System"};
 
-static const char *const SOUND[] = {
-    "Gain",       "Output",           "Filter",           "Balance",
-    "ReplayGain", "Rewind on resume", "Resume on replug", "Safe start volume",
-    "Crossfeed",  "Transitions",      "Transition length"};
+static const char *const SOUND[] = {"Gain",
+                                    "Output",
+                                    "Filter",
+                                    "Balance",
+                                    "ReplayGain",
+                                    "Rewind on resume",
+                                    "Resume on replug",
+                                    "Safe start volume",
+                                    "Crossfeed",
+                                    "Stereo width",
+                                    "Reverse stereo",
+                                    "Transitions",
+                                    "Transition length"};
 static const char *const DISPLAY[] = {"Theme",
                                       "Accent color",
                                       "Highlight",
@@ -120,11 +129,11 @@ static void transition_length_is_shown_only_when_transitions_are_on(void)
     start();
     open_group(SETTINGS_SOUND);
     int all = screens.group.model.count(screens.group.model.context);
-    CHECK_EQUAL(10, all);
+    CHECK_EQUAL(12, all);
     default_store.settings.fade_transitions = true;
     open_group(SETTINGS_SOUND);
     all = screens.group.model.count(screens.group.model.context);
-    CHECK_EQUAL(11, all);
+    CHECK_EQUAL(13, all);
 }
 
 static void a_group_remembers_its_selected_row(void)

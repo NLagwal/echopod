@@ -802,6 +802,53 @@ static void crossfeed_mixes_channels_and_off_leaves_them(void)
     CHECK(ring[15 * 2] != 0 && ring[15 * 2 + 1] != 0);
 }
 
+static void scripted_channels(int32_t left, int32_t right)
+{
+    for (int index = 0; index < 16; index++) {
+        scripted.left[index] = left;
+        scripted.right[index] = right;
+    }
+}
+
+static void stereo_width_widens_the_sides_and_reverse_swaps_them(void)
+{
+    start_scripted_engine(0, 1);
+    scripted_channels(1000, 800);
+    audio_engine_set_stereo(&engine, 1, false);
+    CHECK(audio_engine_play(&engine, "stereo", 0, 3));
+    audio_engine_pump(&engine, 0);
+    for (uint32_t frame = 0; frame < 16; frame++) {
+        CHECK(frame_is(frame, 900, 700, 16));
+    }
+
+    start_scripted_engine(0, 1);
+    scripted_channels(1000, 800);
+    audio_engine_set_stereo(&engine, 2, false);
+    CHECK(audio_engine_play(&engine, "stereo", 0, 3));
+    audio_engine_pump(&engine, 0);
+    for (uint32_t frame = 0; frame < 16; frame++) {
+        CHECK(frame_is(frame, 820, 620, 16));
+    }
+
+    start_scripted_engine(0, 1);
+    scripted_channels(1000, 800);
+    audio_engine_set_stereo(&engine, 3, true);
+    CHECK(audio_engine_play(&engine, "stereo", 0, 3));
+    audio_engine_pump(&engine, 0);
+    for (uint32_t frame = 0; frame < 16; frame++) {
+        CHECK(frame_is(frame, 500, 700, 16));
+    }
+
+    start_scripted_engine(0, 1);
+    scripted_channels(1000, 800);
+    audio_engine_set_stereo(&engine, 0, true);
+    CHECK(audio_engine_play(&engine, "stereo", 0, 3));
+    audio_engine_pump(&engine, 0);
+    for (uint32_t frame = 0; frame < 16; frame++) {
+        CHECK(frame_is(frame, 800, 1000, 16));
+    }
+}
+
 static void a_transition_fades_in_and_out(void)
 {
     start_scripted_engine(0, 1);
@@ -843,6 +890,7 @@ int main(void)
         TEST_CASE(every_decoded_frame_is_counted),
         TEST_CASE(playing_fills_the_ring_with_the_track),
         TEST_CASE(crossfeed_mixes_channels_and_off_leaves_them),
+        TEST_CASE(stereo_width_widens_the_sides_and_reverse_swaps_them),
         TEST_CASE(a_transition_fades_in_and_out),
         TEST_CASE(the_equalizer_shapes_what_the_main_core_decodes),
         TEST_CASE(frames_core_1_already_equalized_pass_straight_through),

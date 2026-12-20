@@ -57,8 +57,10 @@ enum {
     SOUND_GAIN_ROW = 0,
     SOUND_REPLAY_GAIN_ROW = 4,
     SOUND_CROSSFEED_ROW = 8,
-    SOUND_TRANSITIONS_ROW = 9,
-    SOUND_TRANSITION_LENGTH_ROW = 10,
+    SOUND_STEREO_WIDTH_ROW = 9,
+    SOUND_REVERSE_STEREO_ROW = 10,
+    SOUND_TRANSITIONS_ROW = 11,
+    SOUND_TRANSITION_LENGTH_ROW = 12,
     DISPLAY_THEME_ROW = 0,
     DISPLAY_ACCENT_ROW = 1,
     DISPLAY_HIGHLIGHT_ROW = 2,
@@ -2856,7 +2858,7 @@ static void crossfeed_and_transitions_reach_the_audio_hal(void)
     move_down(2);
     tap(KEY_PLAY);
     CHECK_EQUAL(2, fake_hal_crossfeed());
-    move_down(1);
+    move_down(3);
     tap(KEY_PLAY);
     CHECK(title_is("Transitions"));
     move_down(1);
@@ -2869,6 +2871,22 @@ static void crossfeed_and_transitions_reach_the_audio_hal(void)
     move_down(1);
     tap(KEY_PLAY);
     CHECK_EQUAL(20, fake_hal_transition_tenths());
+}
+
+static void stereo_width_and_reverse_reach_the_audio_hal(void)
+{
+    start_app_with_library();
+    open_setting(SETTINGS_SOUND, SOUND_STEREO_WIDTH_ROW);
+    CHECK(title_is("Stereo width"));
+    move_down(2);
+    tap(KEY_PLAY);
+    CHECK_EQUAL(2, fake_hal_audio_stereo_width());
+    move_down(1);
+    tap(KEY_PLAY);
+    CHECK(title_is("Reverse stereo"));
+    move_down(1);
+    tap(KEY_PLAY);
+    CHECK(fake_hal_audio_reverse_stereo());
 }
 
 static void the_light_theme_lightens_the_screens_and_keeps_the_accent(void)
@@ -4597,6 +4615,7 @@ int main(void)
         TEST_CASE(settings_and_its_groups_keep_their_selected_rows),
         TEST_CASE(holding_menu_opens_settings_once),
         TEST_CASE(crossfeed_and_transitions_reach_the_audio_hal),
+        TEST_CASE(stereo_width_and_reverse_reach_the_audio_hal),
         TEST_CASE(the_light_theme_lightens_the_screens_and_keeps_the_accent),
         TEST_CASE(the_dark_and_light_themes_keep_every_colour),
         TEST_CASE(every_theme_redraws_the_screen_in_its_own_background),

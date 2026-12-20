@@ -45,6 +45,8 @@ typedef struct SimAudio {
     Crossfeed crossfeed;
     uint32_t crossfeed_rate;
     uint8_t crossfeed_level;
+    uint8_t stereo_width;
+    bool reverse_stereo;
 } SimAudio;
 
 static SimAudio audio;
@@ -170,6 +172,33 @@ static bool decode_chunk(void)
         return switch_to_next();
     }
     equalize_chunk(frames, track->decoder.sample_rate);
+    if (audio.stereo_width != 0 || audio.reverse_stereo) {
+        int mult = audio.stereo_width == 1   ? 17
+                   : audio.stereo_width == 2 ? 9
+                   : audio.stereo_width == 3 ? 5
+                                             : 0;
+        int div = audio.stereo_width == 1   ? 18
+                  : audio.stereo_width == 2 ? 10
+                  : audio.stereo_width == 3 ? 6
+                                            : 1;
+        for (uint64_t frame = 0; frame < frames; frame++) {
+            float left = chunk[2 * frame];
+            float right = chunk[2 * frame + 1];
+            if (mult != 0) {
+                float widened_left = ((float)mult * left - right) / (float)div;
+                float widened_right = ((float)mult * right - left) / (float)div;
+                left = widened_left;
+                right = widened_right;
+            }
+            if (audio.reverse_stereo) {
+                float temporary = left;
+                left = right;
+                right = temporary;
+            }
+            chunk[2 * frame] = left;
+            chunk[2 * frame + 1] = right;
+        }
+    }
     for (uint64_t sample = 0; sample < frames * STEREO; sample++) {
         chunk[sample] *= audio.gain * audio.fade;
     }
@@ -356,11 +385,23 @@ void hal_audio_set_equalizer(const EqualizerCurve *curve)
     unlock();
 }
 
+void hal_audio_prepare_write(void)
+{
+}
+
 void hal_audio_set_crossfeed(uint8_t level)
 {
     lock();
     audio.crossfeed_level = level <= 3 ? level : 0;
     audio.crossfeed_rate = 0;
+    unlock();
+}
+
+void hal_audio_set_stereo(uint8_t width, bool reverse_stereo)
+{
+    lock();
+    audio.stereo_width = width <= 3 ? width : 0;
+    audio.reverse_stereo = reverse_stereo;
     unlock();
 }
 

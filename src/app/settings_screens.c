@@ -83,6 +83,9 @@ ECHO_RESIDENT static const Language LANGUAGE_VALUES[] = {
 ECHO_RESIDENT static const StringId CROSSFEED_OPTIONS[CROSSFEED_LEVEL_COUNT] = {
     STR_OFF, STR_SETTINGS_CROSSFEED_LOW, STR_SETTINGS_CROSSFEED_MEDIUM,
     STR_SETTINGS_CROSSFEED_HIGH};
+ECHO_RESIDENT static const StringId STEREO_WIDTH_OPTIONS[STEREO_WIDTH_COUNT] = {
+    STR_OFF, STR_SETTINGS_CROSSFEED_LOW, STR_SETTINGS_CROSSFEED_MEDIUM,
+    STR_SETTINGS_CROSSFEED_HIGH};
 ECHO_RESIDENT static const StringId TRANSITION_OPTIONS[2] = {STR_OFF, STR_SETTINGS_TRANSITION_FADE};
 ECHO_RESIDENT static const StringId TRANSITION_LENGTH_OPTIONS[TRANSITION_LENGTH_OPTION_COUNT] = {
     STR_SETTINGS_SECONDS_0_5, STR_SETTINGS_SECONDS_1, STR_SETTINGS_SECONDS_1_5,
@@ -411,6 +414,28 @@ static void choose_crossfeed(void *context, int index)
     apply_and_save(context);
 }
 
+static int current_stereo_width(const void *context)
+{
+    return settings_of(context)->stereo_width;
+}
+
+static void choose_stereo_width(void *context, int index)
+{
+    editable_settings(context)->stereo_width = (uint8_t)(index & 3);
+    apply_and_save(context);
+}
+
+static int current_reverse_stereo(const void *context)
+{
+    return settings_of(context)->reverse_stereo ? 1 : 0;
+}
+
+static void choose_reverse_stereo(void *context, int index)
+{
+    editable_settings(context)->reverse_stereo = index != 0;
+    apply_and_save(context);
+}
+
 static int current_transitions(const void *context)
 {
     return settings_of(context)->fade_transitions ? 1 : 0;
@@ -512,6 +537,10 @@ ECHO_RESIDENT static const SettingChoice CHOICES[SETTINGS_CHOICE_COUNT] = {
      TRANSITION_LENGTH_OPTION_COUNT, (uint8_t)(OPTION_TRANSITION_LENGTH + 1), NULL, NULL, NULL},
     {STR_RESUME_ON_REPLUG, SWITCH_OPTIONS, NULL, 2, 0, current_resume_replug, choose_resume_replug,
      NULL},
+    {STR_SETTINGS_STEREO_WIDTH, STEREO_WIDTH_OPTIONS, NULL, STEREO_WIDTH_COUNT, 0,
+     current_stereo_width, choose_stereo_width, NULL},
+    {STR_SETTINGS_REVERSE_STEREO, SWITCH_OPTIONS, NULL, 2, 0, current_reverse_stereo,
+     choose_reverse_stereo, NULL},
 };
 
 static int current_theme(const void *context)
@@ -838,6 +867,8 @@ enum {
     CHOICE_TRANSITIONS,
     CHOICE_TRANSITION_LENGTH,
     CHOICE_RESUME_ON_REPLUG,
+    CHOICE_STEREO_WIDTH,
+    CHOICE_REVERSE_STEREO,
     ROW_EQUALIZER = SETTINGS_CHOICE_COUNT,
     ROW_FOLDERS,
     ROW_RESCAN,
@@ -862,11 +893,13 @@ typedef struct SettingsGroupRows {
 } SettingsGroupRows;
 
 static const StringId BUTTON_ACTION_LABELS[BUTTON_ACTION_COUNT] = {
-    STR_BUTTONS_ACTION_DEFAULT,     STR_OFF,
-    STR_BUTTONS_ACTION_PLAY_PAUSE,  STR_MENU_UP_NEXT,
-    STR_BUTTONS_ACTION_AB_REPEAT,   STR_SETTINGS_NEXT_TRACK,
-    STR_BUTTONS_ACTION_PREVIOUS,    STR_BUTTONS_ACTION_VOLUME_UP,
-    STR_BUTTONS_ACTION_VOLUME_DOWN, STR_BUTTONS_ACTION_HOME,
+    STR_BUTTONS_ACTION_DEFAULT,      STR_OFF,
+    STR_BUTTONS_ACTION_PLAY_PAUSE,   STR_MENU_UP_NEXT,
+    STR_BUTTONS_ACTION_AB_REPEAT,    STR_SETTINGS_NEXT_TRACK,
+    STR_BUTTONS_ACTION_PREVIOUS,     STR_BUTTONS_ACTION_VOLUME_UP,
+    STR_BUTTONS_ACTION_VOLUME_DOWN,  STR_BUTTONS_ACTION_HOME,
+    STR_BUTTONS_ACTION_SEEK_FORWARD, STR_BUTTONS_ACTION_SEEK_BACK,
+    STR_BUTTONS_ACTION_GAIN_TOGGLE,
 };
 typedef struct ButtonLabel {
     StringId name;
@@ -1031,36 +1064,37 @@ static const SettingsLink LINKS[ROW_HOME_MENU - ROW_EQUALIZER] = {
     {STR_HIDDEN_SONGS, open_hidden_songs, NULL},
 };
 
-ECHO_RESIDENT static const uint8_t ROWS[] = {CHOICE_SHUFFLE,     CHOICE_REPEAT,
-                                             ROW_EQUALIZER,      CHOICE_SLEEP,
-                                             ROW_GROUP,          ROW_GROUP + 1,
-                                             ROW_GROUP + 2,      ROW_GROUP + 3,
-                                             ROW_GROUP + 4,      CHOICE_GAIN,
-                                             CHOICE_OUTPUT,      CHOICE_FILTER,
-                                             CHOICE_BALANCE,     CHOICE_REPLAY_GAIN,
-                                             CHOICE_REWIND,      CHOICE_RESUME_ON_REPLUG,
-                                             CHOICE_SAFE_VOLUME, CHOICE_CROSSFEED,
-                                             CHOICE_TRANSITIONS, CHOICE_TRANSITION_LENGTH,
-                                             CHOICE_THEME,       CHOICE_ACCENT,
-                                             CHOICE_HIGHLIGHT,   CHOICE_BRIGHTNESS,
-                                             CHOICE_TIMEOUT,     CHOICE_ORIENTATION,
-                                             CHOICE_ANIMATIONS,  CHOICE_BATTERY,
-                                             CHOICE_STATUS_BAR,  CHOICE_PLAY_MODE_ICONS,
-                                             ROW_FOLDERS,        ROW_RESCAN,
-                                             ROW_MUSIC_MENU,     ROW_HOME_MENU,
-                                             CHOICE_START,       CHOICE_COVERS,
-                                             CHOICE_COVER_ORDER, CHOICE_ARTIST_VIEW,
-                                             CHOICE_FOLDER_VIEW, CHOICE_LYRICS,
-                                             CHOICE_HISTORY,     ROW_HIDDEN_SONGS,
-                                             CHOICE_ROCKER,      CHOICE_SWAP,
-                                             CHOICE_MENU_KEY,    CHOICE_POWER_ON,
-                                             ROW_BUTTON_SETUP,   CHOICE_LANGUAGE,
-                                             CHOICE_AUTO_OFF,    CHOICE_USB_MODE,
-                                             CHOICE_USB_PROMPT,  ROW_ABOUT,
+ECHO_RESIDENT static const uint8_t ROWS[] = {CHOICE_SHUFFLE,      CHOICE_REPEAT,
+                                             ROW_EQUALIZER,       CHOICE_SLEEP,
+                                             ROW_GROUP,           ROW_GROUP + 1,
+                                             ROW_GROUP + 2,       ROW_GROUP + 3,
+                                             ROW_GROUP + 4,       CHOICE_GAIN,
+                                             CHOICE_OUTPUT,       CHOICE_FILTER,
+                                             CHOICE_BALANCE,      CHOICE_REPLAY_GAIN,
+                                             CHOICE_REWIND,       CHOICE_RESUME_ON_REPLUG,
+                                             CHOICE_SAFE_VOLUME,  CHOICE_CROSSFEED,
+                                             CHOICE_STEREO_WIDTH, CHOICE_REVERSE_STEREO,
+                                             CHOICE_TRANSITIONS,  CHOICE_TRANSITION_LENGTH,
+                                             CHOICE_THEME,        CHOICE_ACCENT,
+                                             CHOICE_HIGHLIGHT,    CHOICE_BRIGHTNESS,
+                                             CHOICE_TIMEOUT,      CHOICE_ORIENTATION,
+                                             CHOICE_ANIMATIONS,   CHOICE_BATTERY,
+                                             CHOICE_STATUS_BAR,   CHOICE_PLAY_MODE_ICONS,
+                                             ROW_FOLDERS,         ROW_RESCAN,
+                                             ROW_MUSIC_MENU,      ROW_HOME_MENU,
+                                             CHOICE_START,        CHOICE_COVERS,
+                                             CHOICE_COVER_ORDER,  CHOICE_ARTIST_VIEW,
+                                             CHOICE_FOLDER_VIEW,  CHOICE_LYRICS,
+                                             CHOICE_HISTORY,      ROW_HIDDEN_SONGS,
+                                             CHOICE_ROCKER,       CHOICE_SWAP,
+                                             CHOICE_MENU_KEY,     CHOICE_POWER_ON,
+                                             ROW_BUTTON_SETUP,    CHOICE_LANGUAGE,
+                                             CHOICE_AUTO_OFF,     CHOICE_USB_MODE,
+                                             CHOICE_USB_PROMPT,   ROW_ABOUT,
                                              CHOICE_BACKUP};
 
 enum {
-    SOUND_ROWS = 11,
+    SOUND_ROWS = 13,
     DISPLAY_FIRST = SETTINGS_TOP_COUNT + SOUND_ROWS,
     DISPLAY_ROWS = 10,
     LIBRARY_FIRST = DISPLAY_FIRST + DISPLAY_ROWS,
@@ -1079,11 +1113,9 @@ ECHO_RESIDENT static const SettingsGroupRows GROUPS[SETTINGS_GROUP_COUNT] = {
     {STR_SETTINGS_SYSTEM, SYSTEM_FIRST, SYSTEM_ROWS}};
 
 _Static_assert(sizeof ROWS == SYSTEM_FIRST + SYSTEM_ROWS, "the System group ends the rows");
-_Static_assert((int)LIBRARY_ROWS == (int)SETTINGS_GROUP_ROWS_MAX,
-               "the Library group is the longest and sizes the row buffer");
-_Static_assert((int)SOUND_ROWS < (int)SETTINGS_GROUP_ROWS_MAX &&
+_Static_assert((int)SOUND_ROWS <= (int)SETTINGS_GROUP_ROWS_MAX &&
                    (int)LIBRARY_ROWS <= (int)SETTINGS_GROUP_ROWS_MAX,
-               "the other groups fit the row buffer");
+               "the groups fit the row buffer");
 
 static ScreenAction open_group(void *context);
 

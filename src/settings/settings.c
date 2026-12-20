@@ -5,9 +5,10 @@
 #include "core/hash.h"
 
 enum {
-    VERSION = 14,
+    VERSION = 15,
     POWER_MODE_VERSION = 13,
     RESUME_REPLUG_VERSION = 14,
+    STEREO_VERSION = 15,
     FIRST_VERSION = 1,
     AUTO_OFF_VERSION = 2,
     USB_MODE_VERSION = 3,
@@ -50,6 +51,11 @@ enum {
     RESUME_REPLUG_BIT = 0x80,
     SAFE_VOLUME_MAX_OLD = 31,
     SAFE_VOLUME_MAX_NEW = 95,
+    V14_CHECKSUM_FIELD = 56,
+    STEREO_FLAGS_FIELD = 56,
+    STEREO_WIDTH_MASK = 3,
+    REVERSE_STEREO_BIT = 4,
+    STEREO_FLAGS_MASK = 7,
     BUTTON_ACTIONS_FIELD = SETTINGS_BUTTONS_FIELD,
     CHECKSUM_FIELD = SETTINGS_FILE_SIZE - 4,
     DEFAULT_BRIGHTNESS = 7,
@@ -97,7 +103,7 @@ static const uint8_t OPTION_COUNTS[SETTINGS_OPTION_COUNT] = {
     [OPTION_MUSIC_MENU] = EVERY_BYTE_VALUE,
     [OPTION_MUSIC_MENU_EXTRA] = 2};
 
-_Static_assert(OPTIONS_FIELD + SETTINGS_OPTION_COUNT <= CHECKSUM_FIELD,
+_Static_assert(OPTIONS_FIELD + SETTINGS_OPTION_COUNT <= V14_CHECKSUM_FIELD,
                "the options must fit the file");
 _Static_assert(V8_CHECKSUM_FIELD + 4 == SETTINGS_V8_FILE_SIZE, "version 8 files are 32 bytes");
 
@@ -134,6 +140,8 @@ Settings settings_defaults(void)
         .rewind_on_resume = true,
         .resume_on_replug = false,
         .crossfeed = 0,
+        .stereo_width = 0,
+        .reverse_stereo = false,
         .fade_transitions = false,
         .power_mode = POWER_MODE_NORMAL,
         .options = {[OPTION_TRANSITION_LENGTH] = SETTINGS_DEFAULT_TRANSITION_LENGTH},
@@ -231,6 +239,7 @@ static int checksum_field_of(uint8_t version)
            : version < WIDE_VERSION     ? V8_CHECKSUM_FIELD
            : version < EXPANDED_VERSION ? V11_CHECKSUM_FIELD - 2
            : version < EXTENDED_VERSION ? V11_CHECKSUM_FIELD
+           : version < STEREO_VERSION   ? V14_CHECKSUM_FIELD
                                         : CHECKSUM_FIELD;
 }
 
@@ -294,6 +303,8 @@ void settings_encode(const Settings *settings, uint8_t *bytes)
         bytes[BUTTON_ACTIONS_FIELD + index] =
             (uint8_t)settings_button_action(settings, (PlaybackButton)index);
     }
+    bytes[STEREO_FLAGS_FIELD] = (uint8_t)((settings->stereo_width & STEREO_WIDTH_MASK) |
+                                          (settings->reverse_stereo ? REVERSE_STEREO_BIT : 0));
     put_u32(bytes, CHECKSUM_FIELD, checksum_of(bytes));
 }
 
@@ -359,6 +370,8 @@ static bool values_valid(const uint8_t *bytes)
            (bytes[VERSION_FIELD] < EXTENDED_VERSION ||
             (safe_volume_valid(bytes) && bytes[SAFE_LEVEL_FIELD] <= SETTINGS_VOLUME_MAX &&
              button_actions_valid(bytes))) &&
+           (bytes[VERSION_FIELD] < STEREO_VERSION ||
+            bytes[STEREO_FLAGS_FIELD] <= STEREO_FLAGS_MASK) &&
            options_valid(bytes);
 }
 
@@ -404,6 +417,12 @@ bool settings_decode(const uint8_t *bytes, uint32_t length, Settings *settings)
         .crossfeed = bytes[VERSION_FIELD] < EXTENDED_VERSION
                          ? 0
                          : (uint8_t)((bytes[SAFE_VOLUME_FIELD] >> 2) & 3u),
+        .stereo_width = bytes[VERSION_FIELD] < STEREO_VERSION
+                            ? 0
+                            : (uint8_t)(bytes[STEREO_FLAGS_FIELD] & STEREO_WIDTH_MASK),
+        .reverse_stereo = bytes[VERSION_FIELD] < STEREO_VERSION
+                              ? false
+                              : (bytes[STEREO_FLAGS_FIELD] & REVERSE_STEREO_BIT) != 0,
         .fade_transitions =
             bytes[VERSION_FIELD] < EXTENDED_VERSION ? false : (bytes[SAFE_VOLUME_FIELD] & 16) != 0,
         .power_mode =

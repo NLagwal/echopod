@@ -4,6 +4,7 @@
 #include "core/volume_path.h"
 #include "device/fat.h"
 #include "emmc.h"
+#include "hal/audio.h"
 #include "hal/storage.h"
 #include "hal/time.h"
 #include "sd.h"
@@ -132,6 +133,7 @@ bool hal_file_write(const char *path, const void *bytes, uint32_t length)
     if (volume == NULL || !fat_open(volume, path, &file)) {
         return false;
     }
+    hal_audio_prepare_write();
     board_start_record_step(HAL_START_STEP_CARD_WRITE);
     bool written = fat_write(volume, &file, 0, bytes, length);
     board_start_record_step_done();
@@ -145,6 +147,7 @@ bool hal_file_write_at(const char *path, uint32_t offset, const void *bytes, uin
     if (volume == NULL || !fat_open(volume, path, &file)) {
         return false;
     }
+    hal_audio_prepare_write();
     board_start_record_step(HAL_START_STEP_CARD_WRITE);
     bool written = fat_write(volume, &file, offset, bytes, length);
     board_start_record_step_done();
@@ -200,6 +203,7 @@ static HalReserveResult change_card(FatReserveResult (*change)(FatVolume *, cons
     stamp_from_clock();
     card_device = volume->device;
     volume->device.read = read_and_beat;
+    hal_audio_prepare_write();
     board_start_record_step(HAL_START_STEP_CARD_WRITE);
     FatReserveResult result = change(volume, path, size);
     board_start_record_step_done();

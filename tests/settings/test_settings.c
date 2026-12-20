@@ -14,8 +14,9 @@ enum {
     OPTIONS_FIELD = 20,
     V8_CHECKSUM_FIELD = 28,
     V9_CHECKSUM_FIELD = 44,
-    CURRENT_VERSION = 14,
-    CURRENT_CHECKSUM_FIELD = 56,
+    CURRENT_VERSION = 15,
+    CURRENT_CHECKSUM_FIELD = 60,
+    V14_CHECKSUM_FIELD = 56,
     V11_CHECKSUM_FIELD = 46,
     V11_FILE_SIZE = 50,
     V8_OPTION_COUNT = 8,
@@ -436,6 +437,8 @@ static void check_same_values(const Settings *expected, const Settings *actual)
     CHECK_EQUAL(expected->rewind_on_resume, actual->rewind_on_resume);
     CHECK_EQUAL(expected->resume_on_replug, actual->resume_on_replug);
     CHECK_EQUAL(expected->crossfeed, actual->crossfeed);
+    CHECK_EQUAL(expected->stereo_width, actual->stereo_width);
+    CHECK_EQUAL(expected->reverse_stereo, actual->reverse_stereo);
     CHECK_EQUAL(expected->fade_transitions, actual->fade_transitions);
 }
 
@@ -498,7 +501,7 @@ static void the_power_mode_round_trips_and_old_files_choose_normal(void)
     CHECK_EQUAL(POWER_MODE_BATTERY_SAVER, decoded.power_mode);
     bytes[VERSION_FIELD] = 12;
     bytes[46] &= 31;
-    put_checksum(bytes, CURRENT_CHECKSUM_FIELD);
+    put_checksum(bytes, V14_CHECKSUM_FIELD);
     CHECK(settings_decode(bytes, sizeof bytes, &decoded));
     CHECK_EQUAL(POWER_MODE_NORMAL, decoded.power_mode);
 }
@@ -515,17 +518,17 @@ static void the_replug_resume_uses_the_top_bit_of_byte_46_and_old_files_leave_it
     CHECK(decoded.resume_on_replug);
     bytes[VERSION_FIELD] = 13;
     bytes[46] &= 0x7F;
-    put_checksum(bytes, CURRENT_CHECKSUM_FIELD);
+    put_checksum(bytes, V14_CHECKSUM_FIELD);
     CHECK(settings_decode(bytes, sizeof bytes, &decoded));
     CHECK(!decoded.resume_on_replug);
 }
 
-static void a_version_13_file_is_56_bytes_with_the_checksum_at_the_end(void)
+static void the_current_file_is_64_bytes_with_the_checksum_at_the_end(void)
 {
     Settings settings = settings_with_every_option_at_its_top();
     uint8_t bytes[SETTINGS_FILE_SIZE];
     settings_encode(&settings, bytes);
-    CHECK_EQUAL(60, SETTINGS_FILE_SIZE);
+    CHECK_EQUAL(64, SETTINGS_FILE_SIZE);
     CHECK_EQUAL(CURRENT_VERSION, bytes[VERSION_FIELD]);
     CHECK_EQUAL(ANIMATION_OFF, bytes[OPTIONS_FIELD + OPTION_ANIMATION_SPEED]);
     CHECK_EQUAL(1, bytes[OPTIONS_FIELD + OPTION_LISTEN_HISTORY]);
@@ -533,9 +536,10 @@ static void a_version_13_file_is_56_bytes_with_the_checksum_at_the_end(void)
     CHECK_EQUAL(35, bytes[46]);
     CHECK_EQUAL(SETTINGS_DEFAULT_SAFE_START_VOLUME, bytes[47]);
     CHECK_EQUAL(0, bytes[48]);
+    CHECK_EQUAL(0, bytes[56]);
     uint32_t checksum = hash_update(HASH_START, bytes, CURRENT_CHECKSUM_FIELD);
-    CHECK_EQUAL(checksum, (uint32_t)bytes[56] | (uint32_t)bytes[57] << 8 |
-                              (uint32_t)bytes[58] << 16 | (uint32_t)bytes[59] << 24);
+    CHECK_EQUAL(checksum, (uint32_t)bytes[60] | (uint32_t)bytes[61] << 8 |
+                              (uint32_t)bytes[62] << 16 | (uint32_t)bytes[63] << 24);
     Settings decoded;
     CHECK(!settings_decode(bytes, SETTINGS_FILE_SIZE - 1, &decoded));
     CHECK(!settings_decode(bytes, SETTINGS_V8_FILE_SIZE, &decoded));
@@ -581,6 +585,8 @@ static void the_new_fields_survive_a_round_trip(void)
     settings.rewind_on_resume = false;
     settings.resume_on_replug = true;
     settings.crossfeed = 2;
+    settings.stereo_width = 2;
+    settings.reverse_stereo = true;
     settings.fade_transitions = true;
     uint8_t bytes[SETTINGS_FILE_SIZE];
     settings_encode(&settings, bytes);
@@ -591,6 +597,8 @@ static void the_new_fields_survive_a_round_trip(void)
     CHECK(!decoded.rewind_on_resume);
     CHECK(decoded.resume_on_replug);
     CHECK_EQUAL(2, decoded.crossfeed);
+    CHECK_EQUAL(2, decoded.stereo_width);
+    CHECK(decoded.reverse_stereo);
     CHECK(decoded.fade_transitions);
     bytes[47] = SETTINGS_VOLUME_MAX + 1;
     put_checksum(bytes, CURRENT_CHECKSUM_FIELD);
@@ -599,6 +607,16 @@ static void the_new_fields_survive_a_round_trip(void)
     bytes[46] = 96;
     put_checksum(bytes, CURRENT_CHECKSUM_FIELD);
     CHECK(!settings_decode(bytes, sizeof bytes, &decoded));
+    settings_encode(&settings, bytes);
+    bytes[56] = 8;
+    put_checksum(bytes, CURRENT_CHECKSUM_FIELD);
+    CHECK(!settings_decode(bytes, sizeof bytes, &decoded));
+    bytes[VERSION_FIELD] = 14;
+    bytes[56] = 0;
+    put_checksum(bytes, V14_CHECKSUM_FIELD);
+    CHECK(settings_decode(bytes, sizeof bytes, &decoded));
+    CHECK_EQUAL(0, decoded.stereo_width);
+    CHECK(!decoded.reverse_stereo);
 }
 
 static void a_version_9_file_from_the_internal_storage_switch_shows_every_home_item(void)
@@ -814,7 +832,7 @@ int main(void)
         TEST_CASE(the_animation_speed_scales_animation_times),
         TEST_CASE(the_power_mode_round_trips_and_old_files_choose_normal),
         TEST_CASE(the_replug_resume_uses_the_top_bit_of_byte_46_and_old_files_leave_it_off),
-        TEST_CASE(a_version_13_file_is_56_bytes_with_the_checksum_at_the_end),
+        TEST_CASE(the_current_file_is_64_bytes_with_the_checksum_at_the_end),
         TEST_CASE(a_version_11_file_keeps_its_values_and_uses_the_new_defaults),
         TEST_CASE(safe_start_volume_caps_the_starting_volume),
         TEST_CASE(the_new_fields_survive_a_round_trip),

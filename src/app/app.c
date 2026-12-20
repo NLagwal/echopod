@@ -822,6 +822,21 @@ static void mapped_action(ButtonAction action, uint32_t now_ms)
     case BUTTON_ACTION_HOME:
         mapped_navigation(action, now_ms);
         break;
+    case BUTTON_ACTION_SEEK_FORWARD:
+        player_jump(&app.player, NOW_PLAYING_SCRUB_STEP_MS);
+        break;
+    case BUTTON_ACTION_SEEK_BACK:
+        player_jump(&app.player, -NOW_PLAYING_SCRUB_STEP_MS);
+        break;
+    case BUTTON_ACTION_GAIN_TOGGLE: {
+        app.settings.settings.gain = app.settings.settings.gain == GAIN_LOW ? GAIN_HIGH : GAIN_LOW;
+        settings_store_apply_hardware(&app.settings.settings);
+        settings_store_save(&app.settings);
+        StringId text =
+            app.settings.settings.gain == GAIN_HIGH ? STR_SETTINGS_HIGH : STR_SETTINGS_LOW;
+        toast_show(&app.toast, i18n_text(text), now_ms);
+        break;
+    }
     default:
         break;
     }
@@ -840,7 +855,8 @@ static bool mapped_playback(KeyEvent event, uint32_t now_ms)
         return false;
     }
     if (event.gesture == KEY_GESTURE_REPEAT && action != BUTTON_ACTION_VOLUME_UP &&
-        action != BUTTON_ACTION_VOLUME_DOWN) {
+        action != BUTTON_ACTION_VOLUME_DOWN && action != BUTTON_ACTION_SEEK_FORWARD &&
+        action != BUTTON_ACTION_SEEK_BACK) {
         return true;
     }
     mapped_action(action, now_ms);

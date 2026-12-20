@@ -113,7 +113,7 @@ static void a_32_byte_version_8_settings_file_loads_and_is_saved_as_the_current_
     uint32_t size = 0;
     const uint8_t *saved = fake_hal_written_bytes(SETTINGS_STORE_PATH, &size);
     CHECK(saved != NULL);
-    CHECK_EQUAL(14, saved[VERSION_FIELD]);
+    CHECK_EQUAL(15, saved[VERSION_FIELD]);
     CHECK_EQUAL(SETTINGS_FILE_SIZE, size);
 }
 

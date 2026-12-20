@@ -96,6 +96,8 @@ static uint32_t position_before_clock_change;
 static AudioEngine engine;
 static EqualizerCurve equalizer_curve;
 static uint8_t crossfeed_level;
+static uint8_t stereo_width;
+static bool reverse_stereo;
 static uint32_t transition_ms;
 static uint8_t fade_percent;
 static bool fade_configured;
@@ -431,6 +433,7 @@ static void ensure_engine(void)
         &engine, (AudioEngineConfig){.source = source, .ring = ring(), .ring_words = RING_WORDS});
     audio_engine_set_equalizer(&engine, &equalizer_curve);
     audio_engine_set_crossfeed(&engine, crossfeed_level);
+    audio_engine_set_stereo(&engine, stereo_width, reverse_stereo);
     audio_engine_set_transition(&engine, transition_ms);
     if (fade_configured) {
         audio_engine_set_fade(&engine, fade_percent);
@@ -884,6 +887,15 @@ void hal_audio_set_crossfeed(uint8_t level)
     }
 }
 
+void hal_audio_set_stereo(uint8_t width, bool reverse)
+{
+    stereo_width = width <= 3 ? width : 0;
+    reverse_stereo = reverse;
+    if (engine_ready) {
+        audio_engine_set_stereo(&engine, stereo_width, reverse_stereo);
+    }
+}
+
 void hal_audio_set_fade(uint8_t percent)
 {
     fade_percent = percent > 100 ? 100 : percent;
@@ -1069,6 +1081,24 @@ static void poll_jack(void)
     last_jack_poll_ms = now_ms;
     if (board_jack_poll() && output_setting == HAL_AUDIO_OUTPUT_AUTO) {
         apply_volume();
+    }
+}
+
+void hal_audio_prepare_write(void)
+{
+    if (!engine_ready || !transferring || engine.state != AUDIO_ENGINE_PLAYING) {
+        return;
+    }
+    uint32_t target = RING_FRAMES * 3u / 4u;
+    uint32_t started = hal_clock_milliseconds();
+    while (audio_engine_buffered(&engine, consumed) < target &&
+           hal_clock_milliseconds() - started < 20u) {
+        uint32_t frames = audio_engine_stats(&engine).frames;
+        update_consumed();
+        pump(consumed);
+        if (audio_engine_stats(&engine).frames == frames) {
+            break;
+        }
     }
 }
 

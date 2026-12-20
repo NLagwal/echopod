@@ -57,6 +57,8 @@ typedef struct FakeAudio {
     EqualizerCurve equalizer;
     int equalizer_changes;
     uint8_t crossfeed;
+    uint8_t stereo_width;
+    bool reverse_stereo;
     bool transition_on;
     uint8_t transition_tenths;
     int refused_plays;
@@ -708,9 +710,29 @@ int fake_hal_equalizer_changes(void)
     return fake.audio.equalizer_changes;
 }
 
+void hal_audio_prepare_write(void)
+{
+}
+
 void hal_audio_set_crossfeed(uint8_t level)
 {
     fake.audio.crossfeed = level;
+}
+
+void hal_audio_set_stereo(uint8_t width, bool reverse_stereo)
+{
+    fake.audio.stereo_width = width;
+    fake.audio.reverse_stereo = reverse_stereo;
+}
+
+uint8_t fake_hal_audio_stereo_width(void)
+{
+    return fake.audio.stereo_width;
+}
+
+bool fake_hal_audio_reverse_stereo(void)
+{
+    return fake.audio.reverse_stereo;
 }
 
 void hal_audio_set_transition(bool enabled, uint8_t tenths)

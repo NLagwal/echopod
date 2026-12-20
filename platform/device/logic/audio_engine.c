@@ -112,6 +112,12 @@ void audio_engine_set_crossfeed(AudioEngine *engine, uint8_t level)
     }
 }
 
+void audio_engine_set_stereo(AudioEngine *engine, uint8_t width, bool reverse)
+{
+    engine->stereo_width = width <= 3 ? width : 0;
+    engine->reverse_stereo = reverse;
+}
+
 void audio_engine_set_transition(AudioEngine *engine, uint32_t milliseconds)
 {
     engine->transition_ms = milliseconds;
@@ -520,6 +526,38 @@ static void transition_chunk(AudioEngine *engine, int32_t *chunk, uint32_t count
     }
 }
 
+static void stereo_chunk(AudioEngine *engine, int32_t *chunk, uint32_t count)
+{
+    if (engine->stereo_width == 0 && !engine->reverse_stereo) {
+        return;
+    }
+    int32_t mult = engine->stereo_width == 1   ? 17
+                   : engine->stereo_width == 2 ? 9
+                   : engine->stereo_width == 3 ? 5
+                                               : 0;
+    int32_t div = engine->stereo_width == 1   ? 18
+                  : engine->stereo_width == 2 ? 10
+                  : engine->stereo_width == 3 ? 6
+                                              : 1;
+    for (uint32_t index = 0; index < count; index++) {
+        int32_t left = chunk[WORDS_PER_FRAME * index];
+        int32_t right = chunk[WORDS_PER_FRAME * index + 1];
+        if (mult != 0) {
+            int64_t widened_left = ((int64_t)mult * left - right) / div;
+            int64_t widened_right = ((int64_t)mult * right - left) / div;
+            left = clamped((int32_t)widened_left);
+            right = clamped((int32_t)widened_right);
+        }
+        if (engine->reverse_stereo) {
+            int32_t temporary = left;
+            left = right;
+            right = temporary;
+        }
+        chunk[WORDS_PER_FRAME * index] = left;
+        chunk[WORDS_PER_FRAME * index + 1] = right;
+    }
+}
+
 static void copy_pending(AudioEngine *engine)
 {
     int32_t chunk[WORDS_PER_FRAME * CHUNK_FRAMES];
@@ -539,6 +577,7 @@ static void copy_pending(AudioEngine *engine)
         if (engine->crossfeed_level != 0) {
             crossfeed_run(&engine->crossfeed, chunk, count);
         }
+        stereo_chunk(engine, chunk, count);
         transition_chunk(engine, chunk, count);
         ramp_chunk(engine, chunk, count);
         write_chunk(engine, chunk, count);
