@@ -143,14 +143,33 @@ Rect status_bar_percent_area(const Theme *theme, const char *text, bool charging
 static const char POWER_SAVER_MARK[] = "\xE2\x96\xBC";
 static const char POWER_MAX_MARK[] = "\xE2\x96\xB2";
 
+static bool power_mark_shown(StatusBarState state)
+{
+    return state.power_mode == STATUS_POWER_SAVER || state.power_mode == STATUS_POWER_PERFORMANCE;
+}
+
+static int power_icon_width(const Theme *theme, StatusBarState state)
+{
+    const char *mark = state.power_mode == STATUS_POWER_SAVER         ? POWER_SAVER_MARK
+                       : state.power_mode == STATUS_POWER_PERFORMANCE ? POWER_MAX_MARK
+                                                                      : NULL;
+    int width = mark != NULL ? text_width(status_font(theme), mark) : 0;
+    return width > MODE_ICON_WIDTH ? width : MODE_ICON_WIDTH;
+}
+
+static bool bolt_shown(StatusBarState state)
+{
+    return state.charging && !state.hide_bolt;
+}
+
 static int right_cluster_left(const Theme *theme, StatusBarState state)
 {
     if (state.battery_known && !state.hide_percent) {
         char text[STATUS_BAR_PERCENT_CAPACITY];
         status_bar_percent_text(state.battery_percent, text, sizeof text);
-        return status_bar_percent_area(theme, text, state.charging).x;
+        return status_bar_percent_area(theme, text, bolt_shown(state)).x;
     }
-    if (state.battery_known && state.charging) {
+    if (state.battery_known && bolt_shown(state)) {
         return status_bar_bolt_area(theme).x;
     }
     return status_bar_battery_area(theme).x;
@@ -159,8 +178,66 @@ static int right_cluster_left(const Theme *theme, StatusBarState state)
 Rect status_bar_power_area(const Theme *theme, StatusBarState state)
 {
     int left = right_cluster_left(theme, state);
-    return (Rect){left - percent_gap(theme) - MODE_ICON_WIDTH, icon_top(theme), MODE_ICON_WIDTH,
+    int width = power_icon_width(theme, state);
+    return (Rect){left - percent_gap(theme) - width, icon_top(theme), width,
                   theme->metrics.status_icon_size};
+}
+
+static int left_cluster_right(const Theme *theme, StatusBarState state)
+{
+    int right = 0;
+    if (state.playback != STATUS_PLAYBACK_NONE) {
+        Rect playback = status_bar_playback_area(theme);
+        right = playback.x + playback.width;
+    }
+    if (state.play_modes) {
+        if (state.shuffle) {
+            Rect shuffle = status_bar_shuffle_area(theme);
+            right = shuffle.x + shuffle.width > right ? shuffle.x + shuffle.width : right;
+        }
+        if (state.repeat != STATUS_REPEAT_OFF) {
+            Rect repeat = status_bar_repeat_icon_area(theme, state);
+            right = repeat.x + repeat.width > right ? repeat.x + repeat.width : right;
+        }
+    }
+    return right;
+}
+
+static bool bar_cluster_clears_left(const Theme *theme, StatusBarState state, int left_end)
+{
+    int left = right_cluster_left(theme, state);
+    if (power_mark_shown(state)) {
+        left -= percent_gap(theme) + power_icon_width(theme, state);
+    }
+    return left >= left_end + percent_gap(theme);
+}
+
+StatusBarState status_bar_fit(const Theme *theme, StatusBarState state)
+{
+    if (!state.battery_known) {
+        return state;
+    }
+    int left_end = left_cluster_right(theme, state);
+    if (state.sleep_timer) {
+        char sleep_text[STATUS_BAR_SLEEP_CAPACITY];
+        status_bar_sleep_text(state.sleep_seconds, sleep_text, sizeof sleep_text);
+        Rect sleep = status_bar_sleep_area(theme, sleep_text);
+        int sleep_end = sleep.x + sleep.width;
+        left_end = sleep_end > left_end ? sleep_end : left_end;
+    }
+    if (bar_cluster_clears_left(theme, state, left_end)) {
+        return state;
+    }
+    if (!state.hide_percent) {
+        state.hide_percent = true;
+        if (bar_cluster_clears_left(theme, state, left_end)) {
+            return state;
+        }
+    }
+    if (bolt_shown(state)) {
+        state.hide_bolt = true;
+    }
+    return state;
 }
 
 static void draw_power_mode(Canvas *canvas, const Theme *theme, StatusBarState state)
@@ -252,6 +329,7 @@ static void draw_battery(Canvas *canvas, const Theme *theme, StatusBarState stat
 
 void status_bar_draw(Canvas *canvas, const Theme *theme, StatusBarState state)
 {
+    state = status_bar_fit(theme, state);
     Rect icon = status_bar_playback_area(theme);
     Color color = theme->colors->header_text;
     if (state.playback == STATUS_PLAYBACK_PLAYING) {
@@ -268,12 +346,12 @@ void status_bar_draw(Canvas *canvas, const Theme *theme, StatusBarState state)
     }
     if (state.battery_known) {
         draw_battery(canvas, theme, state);
-        if (state.charging) {
+        if (bolt_shown(state)) {
             Icon bolt = {.area = status_bar_bolt_area(theme), .color = theme->colors->success};
             draw_icon(canvas, theme, THEME_ICON_STATUS_BOLT, bolt);
         }
         if (!state.hide_percent) {
-            draw_percent(canvas, theme, state.battery_percent, state.charging);
+            draw_percent(canvas, theme, state.battery_percent, bolt_shown(state));
         }
     }
     draw_power_mode(canvas, theme, state);

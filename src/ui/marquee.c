@@ -15,6 +15,11 @@ void marquee_set_enabled(bool enabled)
     marquee_disabled = !enabled;
 }
 
+bool marquee_enabled(void)
+{
+    return !marquee_disabled;
+}
+
 static bool scrolls(MarqueeTiming timing, int text_width, int view_width)
 {
     return text_width > view_width && timing.speed_px_per_s > 0;

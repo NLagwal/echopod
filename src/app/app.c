@@ -555,6 +555,8 @@ static void start_charging(uint32_t now_ms)
     hal_audio_set_fade(100);
     app.charging = true;
     app.charge_battery = hal_power_battery();
+    app.frame_stable = false;
+    app.full_render = true;
     light_charge_screen(now_ms);
 }
 
@@ -1939,6 +1941,11 @@ void app_step(void)
         update_power(now_ms);
     }
     if (app.powered_off) {
+        return;
+    }
+    if (app.charging) {
+        charge_step(now_ms);
+        app.key_activity = false;
         return;
     }
     toast_update(&app.toast, now_ms);

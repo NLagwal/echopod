@@ -375,9 +375,85 @@ static void modes_that_are_hidden_by_the_setting_draw_nothing(void)
                                 theme.colors->header_background));
 }
 
+static void a_dense_portrait_bar_drops_the_percent_before_it_collides(void)
+{
+    Theme theme = status_theme();
+    theme.metrics.screen_width = 80;
+    theme.metrics.screen_height = 100;
+    theme.metrics.status_height = 6;
+    StatusBarState state = battery_at(100, true);
+    state.sleep_timer = true;
+    state.sleep_seconds = 15 * 60;
+    state.power_mode = STATUS_POWER_PERFORMANCE;
+    char sleep[STATUS_BAR_SLEEP_CAPACITY];
+    status_bar_sleep_text(state.sleep_seconds, sleep, sizeof sleep);
+    Rect sleep_area = status_bar_sleep_area(&theme, sleep);
+    Rect power = status_bar_power_area(&theme, state);
+    CHECK(power.x < sleep_area.x + sleep_area.width + 1);
+    StatusBarState fitted = status_bar_fit(&theme, state);
+    CHECK(fitted.hide_percent);
+    Rect fitted_power = status_bar_power_area(&theme, fitted);
+    CHECK(fitted_power.x >= sleep_area.x + sleep_area.width + 1);
+}
+
+static void a_very_dense_portrait_bar_also_drops_the_bolt(void)
+{
+    Theme theme = status_theme();
+    theme.metrics.screen_width = 75;
+    theme.metrics.screen_height = 100;
+    theme.metrics.status_height = 6;
+    StatusBarState state = battery_at(100, true);
+    state.sleep_timer = true;
+    state.sleep_seconds = 15 * 60;
+    state.power_mode = STATUS_POWER_PERFORMANCE;
+    StatusBarState fitted = status_bar_fit(&theme, state);
+    CHECK(fitted.hide_percent);
+    CHECK(fitted.hide_bolt);
+    char sleep[STATUS_BAR_SLEEP_CAPACITY];
+    status_bar_sleep_text(state.sleep_seconds, sleep, sizeof sleep);
+    Rect sleep_area = status_bar_sleep_area(&theme, sleep);
+    Rect power = status_bar_power_area(&theme, fitted);
+    CHECK(power.x >= sleep_area.x + sleep_area.width);
+}
+
+static void a_dense_portrait_bar_drops_the_percent_without_a_power_mark(void)
+{
+    Theme theme = status_theme();
+    theme.metrics.screen_width = 70;
+    theme.metrics.screen_height = 100;
+    theme.metrics.status_height = 6;
+    StatusBarState state = battery_at(100, true);
+    state.sleep_timer = true;
+    state.sleep_seconds = 15 * 60;
+    StatusBarState fitted = status_bar_fit(&theme, state);
+    CHECK(fitted.hide_percent);
+    CHECK(!fitted.hide_bolt);
+}
+
+static void a_dense_bar_can_use_the_play_mode_space(void)
+{
+    Theme theme = status_theme();
+    theme.metrics.screen_width = 70;
+    theme.metrics.screen_height = 100;
+    theme.metrics.status_height = 6;
+    StatusBarState state = battery_at(100, true);
+    state.playback = STATUS_PLAYBACK_PLAYING;
+    state.play_modes = true;
+    state.shuffle = true;
+    state.repeat = STATUS_REPEAT_ALL;
+    state.power_mode = STATUS_POWER_PERFORMANCE;
+    StatusBarState fitted = status_bar_fit(&theme, state);
+    CHECK(fitted.hide_percent);
+    CHECK(!fitted.hide_bolt);
+}
+
 int main(void)
 {
     static const TestCase cases[] = {
+        TEST_CASE(a_dense_portrait_bar_drops_the_percent_before_it_collides),
+        TEST_CASE(a_very_dense_portrait_bar_also_drops_the_bolt),
+        TEST_CASE(a_dense_portrait_bar_drops_the_percent_without_a_power_mark),
+        TEST_CASE(a_dense_bar_can_use_the_play_mode_space),
         TEST_CASE(the_percentage_reads_as_a_number_and_a_percent_sign),
         TEST_CASE(the_percentage_sits_just_left_of_the_battery),
         TEST_CASE(a_known_battery_shows_its_percentage),

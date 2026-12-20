@@ -1,5 +1,6 @@
 #include "check.h"
 #include "ui/list_view.h"
+#include "ui/marquee.h"
 #include "ui_test_canvas.h"
 #include "ui_test_theme.h"
 
@@ -384,6 +385,29 @@ static void a_long_detail_stops_at_its_maximum_width(void)
     CHECK(ui_test_area_has_color(&canvas, right_of_row_one, TEST_THEME.colors->text_secondary));
 }
 
+static const char *long_label(const void *context, int index)
+{
+    (void)context;
+    return index == 1 ? "A label that is far too wide for one row" : "A";
+}
+
+static void unselected_long_labels_scroll_too(void)
+{
+    ListModel long_model = {.context = &items, .count = fake_count, .label = long_label};
+    ListView view;
+    list_view_init(&view, &long_model, &TEST_THEME, 0);
+    marquee_set_enabled(true);
+    marquee_frame_start();
+    Canvas canvas = ui_test_canvas();
+    list_view_draw(&view, &canvas, theme_content_area(&TEST_THEME), 100);
+    CHECK(marquee_frame_wait_ms() > 0);
+    marquee_set_enabled(false);
+    marquee_frame_start();
+    list_view_draw(&view, &canvas, theme_content_area(&TEST_THEME), 100);
+    CHECK_EQUAL(0, marquee_frame_wait_ms());
+    marquee_set_enabled(true);
+}
+
 int main(void)
 {
     static const TestCase cases[] = {
@@ -412,6 +436,7 @@ int main(void)
         TEST_CASE(a_theme_chevron_is_drawn_from_its_mask_and_takes_its_width),
         TEST_CASE(a_detail_is_drawn_in_the_secondary_color_at_the_right),
         TEST_CASE(a_long_detail_stops_at_its_maximum_width),
+        TEST_CASE(unselected_long_labels_scroll_too),
     };
     return test_run_all(cases, TEST_CASE_COUNT(cases));
 }

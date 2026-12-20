@@ -7,6 +7,7 @@
 #include "ui/box.h"
 #include "ui/icons.h"
 #include "ui/label.h"
+#include "ui/marquee.h"
 
 enum {
     MIN_THUMB_HEIGHT = 6,
@@ -320,7 +321,7 @@ static Row draw_chevron(const ListView *view, Canvas *canvas, Row row)
     return row;
 }
 
-static Row draw_detail(const ListView *view, Canvas *canvas, Row row)
+static Row draw_detail(const ListView *view, Canvas *canvas, Row row, uint32_t now_ms)
 {
     const ListModel *model = view->model;
     const char *detail = model->detail != NULL ? model->detail(model->context, row.index) : NULL;
@@ -332,7 +333,8 @@ static Row draw_detail(const ListView *view, Canvas *canvas, Row row)
     if (narrow) {
         style.font = view->theme->fonts.small;
     }
-    int width = text_width(style.font, detail);
+    int full_width = text_width(style.font, detail);
+    int width = full_width;
     if (model->detail_max_width > 0 && width > model->detail_max_width) {
         width = model->detail_max_width;
     }
@@ -345,7 +347,15 @@ static Row draw_detail(const ListView *view, Canvas *canvas, Row row)
         width = width < widest ? width : widest;
     }
     Rect area = {row.text.x + row.text.width - width, row.text.y, width, row.text.height};
-    label_draw(canvas, style, (Label){.area = area, .text = detail});
+    if (full_width > width && marquee_enabled()) {
+        MarqueeTiming timing = view->theme->marquee;
+        int offset = marquee_offset(timing, full_width, width, now_ms - view->selection_changed_ms);
+        Canvas shown = canvas_clipped(canvas, area);
+        label_draw_scrolling(&shown, style, (Label){.area = area, .text = detail},
+                             (Marquee){.offset = offset, .gap = timing.gap_px});
+    } else {
+        label_draw(canvas, style, (Label){.area = area, .text = detail});
+    }
     row.text.width -= width + view->theme->metrics.detail_gap;
     return row;
 }
@@ -356,7 +366,7 @@ static void draw_label(const ListView *view, Canvas *canvas, Row row, uint32_t n
     TextStyle style = row_style(view, row.selected, view->theme->colors->text);
     Label label = {.area = row.text, .text = text};
     int width = text_width(style.font, text);
-    if (!row.selected || width <= row.text.width) {
+    if (width <= row.text.width || !marquee_enabled()) {
         label_draw(canvas, style, label);
         return;
     }
@@ -370,7 +380,9 @@ static void draw_row(const ListView *view, Canvas *canvas, Row row, uint32_t now
     if (row.selected) {
         box_draw(canvas, view->theme->colors, theme_selection_box(view->theme), row.area);
     }
-    draw_label(view, canvas, draw_detail(view, canvas, draw_chevron(view, canvas, row)), now_ms);
+    row = draw_chevron(view, canvas, row);
+    row = draw_detail(view, canvas, row, now_ms);
+    draw_label(view, canvas, row, now_ms);
 }
 
 static void draw_scrollbar(const ListView *view, Canvas *canvas, Rect area, int top)

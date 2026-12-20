@@ -40,6 +40,7 @@ typedef struct StatusBarState {
     uint8_t battery_percent;
     bool charging;
     bool hide_percent;
+    bool hide_bolt;
     StatusPowerMode power_mode;
     bool sleep_timer;
     uint32_t sleep_seconds;
@@ -57,4 +58,5 @@ Rect status_bar_sleep_area(const Theme *theme, const char *text);
 Rect status_bar_bolt_area(const Theme *theme);
 Rect status_bar_percent_area(const Theme *theme, const char *text, bool charging);
 Rect status_bar_power_area(const Theme *theme, StatusBarState state);
+StatusBarState status_bar_fit(const Theme *theme, StatusBarState state);
 void status_bar_draw(Canvas *canvas, const Theme *theme, StatusBarState state);
