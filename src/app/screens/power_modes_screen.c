@@ -137,6 +137,9 @@ static void choose_mode(PowerModesScreen *screen)
         return;
     }
     settings_store_apply_hardware(&screen->config.store->settings);
+    if (screen->config.toast != NULL) {
+        toast_show(screen->config.toast, power_mode_name(mode), screen->now_ms);
+    }
 }
 
 static ScreenAction handle_key(void *context, KeyEvent event, uint32_t now_ms)

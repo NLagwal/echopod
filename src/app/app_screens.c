@@ -356,7 +356,11 @@ ECHO_STARTUP_CODE Screen *app_screens_init(AppScreens *screens, AppScreensContex
     equalizer_screen_init(&screens->equalizer, equalizer);
     now_playing.equalizer = &screens->equalizer;
     PowerModesConfig modes = {
-        .store = context.settings, .theme = theme, .effective_mode = effective_mode_of(context)};
+        .store = context.settings,
+        .theme = theme,
+        .effective_mode = effective_mode_of(context),
+        .toast = context.toast,
+    };
     power_modes_screen_init(&screens->power_modes, modes);
     message_screen_init(&screens->no_library, no_library);
     now_playing_screen_init(&screens->now_playing, now_playing);

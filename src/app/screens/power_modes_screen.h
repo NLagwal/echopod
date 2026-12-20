@@ -6,11 +6,13 @@
 #include "engine/settings_store.h"
 #include "ui/screen.h"
 #include "ui/theme.h"
+#include "ui/toast.h"
 
 typedef struct PowerModesConfig {
     SettingsStore *store;
     const Theme *theme;
     const PowerMode *effective_mode;
+    Toast *toast;
 } PowerModesConfig;
 
 typedef struct PowerModesScreen {
