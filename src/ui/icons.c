@@ -171,14 +171,20 @@ static const uint16_t REPEAT_MARK[MODE_ROWS] = {0x400,  0xFFE,  0x1401, 0x1001, 
 static const uint16_t REPEAT_ONE_MARK[MODE_ROWS] = {0x400,  0xFFE,  0x1401, 0x1041, 0x1061, 0x1041,
                                                     0x1041, 0x10E1, 0x1005, 0xFFE,  0x004};
 
-static void draw_mode_mark(Canvas *canvas, Rect area, Color color, const uint16_t *rows)
+static void draw_mode_mark(Canvas *canvas, Rect area, Color color, const uint16_t *rows, int scale)
 {
-    int left = area.x + (area.width - MODE_COLUMNS) / 2;
-    int top = area.y + (area.height - MODE_ROWS) / 2;
+    if (scale < 1) {
+        scale = 1;
+    }
+    int mark_width = MODE_COLUMNS * scale;
+    int mark_height = MODE_ROWS * scale;
+    int left = area.x + (area.width - mark_width) / 2;
+    int top = area.y + (area.height - mark_height) / 2;
     for (int row = 0; row < MODE_ROWS; row++) {
         for (int column = 0; column < MODE_COLUMNS; column++) {
             if ((rows[row] >> column & 1) != 0) {
-                canvas_fill_rect(canvas, (Rect){left + column, top + row, 1, 1}, color);
+                canvas_fill_rect(
+                    canvas, (Rect){left + column * scale, top + row * scale, scale, scale}, color);
             }
         }
     }
@@ -224,10 +230,20 @@ Rect icon_ink_area(const Theme *theme, Icon icon)
 
 void icon_draw_shuffle(Canvas *canvas, Rect area, Color color)
 {
-    draw_mode_mark(canvas, area, color, SHUFFLE_MARK);
+    draw_mode_mark(canvas, area, color, SHUFFLE_MARK, 1);
 }
 
 void icon_draw_repeat(Canvas *canvas, Rect area, Color color, bool one)
 {
-    draw_mode_mark(canvas, area, color, one ? REPEAT_ONE_MARK : REPEAT_MARK);
+    draw_mode_mark(canvas, area, color, one ? REPEAT_ONE_MARK : REPEAT_MARK, 1);
+}
+
+void icon_draw_shuffle_scaled(Canvas *canvas, Rect area, Color color, int scale)
+{
+    draw_mode_mark(canvas, area, color, SHUFFLE_MARK, scale);
+}
+
+void icon_draw_repeat_scaled(Canvas *canvas, Rect area, Color color, bool one, int scale)
+{
+    draw_mode_mark(canvas, area, color, one ? REPEAT_ONE_MARK : REPEAT_MARK, scale);
 }

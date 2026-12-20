@@ -21,3 +21,5 @@ void icon_draw_bolt(Canvas *canvas, Rect area, Color color);
 void icon_draw_bluetooth(Canvas *canvas, Rect area, Color color);
 void icon_draw_shuffle(Canvas *canvas, Rect area, Color color);
 void icon_draw_repeat(Canvas *canvas, Rect area, Color color, bool one);
+void icon_draw_shuffle_scaled(Canvas *canvas, Rect area, Color color, int scale);
+void icon_draw_repeat_scaled(Canvas *canvas, Rect area, Color color, bool one, int scale);
