@@ -160,7 +160,7 @@ typedef struct AppLayer {
     uint8_t mode_shuffle;
     uint8_t mode_repeat;
     uint8_t mode_last;
-    bool mode_touched;
+    bool touched;
 } AppLayer;
 
 typedef struct AppState {
@@ -987,6 +987,10 @@ static bool layer_anchor_available(Key key)
 static void layer_adjust_key(Key key, bool fast, uint32_t now_ms)
 {
     AppLayer *layer = &app.layer;
+    if (layer->kind != LAYER_PAGE) {
+        key =
+            rocker_key(key, rocker_turns_volume(app.settings.settings.options[OPTION_VOLUME_KEYS]));
+    }
     int direction = (key == KEY_VOLUME_UP || key == KEY_WHEEL_DOWN) ? 1 : -1;
     if (layer->kind == LAYER_SCREEN) {
         if (layer->hooks != NULL && layer->hooks->adjust != NULL) {
@@ -1034,7 +1038,6 @@ static void layer_adjust_key(Key key, bool fast, uint32_t now_ms)
                                                                          : SHUFFLE_OFF;
             layer->mode_last = 1;
         }
-        layer->mode_touched = true;
         layer->changed = true;
     }
     app.full_render = true;
@@ -1085,7 +1088,7 @@ static void layer_finish(bool commit, uint32_t now_ms)
             }
         }
     }
-    bool fallback = layer->fallback_long && !layer->changed && commit;
+    bool fallback = layer->fallback_long && !layer->touched && commit;
     Key anchor = layer->anchor;
     *layer = (AppLayer){0};
     app.full_render = true;
@@ -1139,7 +1142,7 @@ static void layer_activate(uint32_t now_ms)
             layer->mode_shuffle = (uint8_t)status.shuffle;
             layer->mode_repeat = (uint8_t)status.repeat;
             layer->mode_last = 0;
-            layer->mode_touched = false;
+            layer->touched = false;
             layer->changed = false;
             layer->fallback_long = true;
         } else {
@@ -1212,6 +1215,7 @@ static bool layer_transition(Key key, bool pressed, uint32_t time_ms)
         return true;
     }
     if (pressed) {
+        layer->touched = true;
         bool cancel = (layer->kind == LAYER_PAGE || layer->kind == LAYER_MODES) ? key == KEY_PLAY
                                                                                 : key == KEY_BACK;
         if (cancel) {
@@ -1244,7 +1248,16 @@ static void layer_update(uint32_t now_ms)
         }
         return;
     }
-    if (layer->kind >= LAYER_SCREEN && layer->adjust_held &&
+    if (layer->kind < LAYER_SCREEN) {
+        return;
+    }
+    app.power.last_activity_ms = now_ms;
+    app.power.awake_ms = now_ms;
+    if (!app.display_on) {
+        layer_finish(false, now_ms);
+        return;
+    }
+    if (layer->adjust_held &&
         (layer->adjust_key == KEY_VOLUME_UP || layer->adjust_key == KEY_VOLUME_DOWN) &&
         deadline_reached(now_ms, layer->next_repeat_ms)) {
         layer_adjust_key(layer->adjust_key, true, now_ms);
@@ -1343,9 +1356,6 @@ static const StringId REPEAT_STATE_IDS[3] = {
 
 static void layer_draw_modes_card(Canvas *canvas, const Theme *theme)
 {
-    if (!app.layer.mode_touched) {
-        return;
-    }
     Rect card = layer_standard_card(canvas, theme);
     bool shuffle = app.layer.mode_last != 0;
     uint8_t mode = shuffle ? app.layer.mode_shuffle : app.layer.mode_repeat;
@@ -1366,6 +1376,9 @@ static void layer_draw_modes_card(Canvas *canvas, const Theme *theme)
 
 static void layer_draw_hud(Canvas *canvas, const Theme *theme)
 {
+    if (!app.layer.touched) {
+        return;
+    }
     char text[STATUS_BAR_SLEEP_CAPACITY + 32];
     if (app.layer.kind == LAYER_BRIGHTNESS) {
         layer_draw_brightness_card(canvas, theme);

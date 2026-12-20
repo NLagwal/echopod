@@ -2259,6 +2259,33 @@ static void an_unchanged_back_hold_still_goes_home(void)
     CHECK(title_is("EchoPod"));
 }
 
+static void holding_back_at_a_list_boundary_does_not_go_home(void)
+{
+    start_app_with_library();
+    open_top_setting(SETTINGS_FIRST_GROUP_INDEX + (int)SETTINGS_SOUND);
+    CHECK(title_is("Sound"));
+    begin_hold(KEY_BACK);
+    tap(KEY_VOLUME_DOWN);
+    end_hold(KEY_BACK);
+    CHECK(title_is("Sound"));
+}
+
+static void holding_menu_at_max_brightness_does_not_fall_back_to_equalizer(void)
+{
+    start_app_with_library();
+    open_setting(SETTINGS_DISPLAY, DISPLAY_BRIGHTNESS_ROW);
+    move_down(SETTINGS_BRIGHTNESS_MAX - settings_defaults().brightness);
+    tap(KEY_PLAY);
+    CHECK_EQUAL(SETTINGS_BRIGHTNESS_MAX, fake_hal_display_brightness());
+    restart_app();
+    play_first_album_track();
+    CHECK(title_is("Now Playing"));
+    begin_hold(KEY_MENU);
+    tap(KEY_VOLUME_UP);
+    end_hold(KEY_MENU);
+    CHECK(title_is("Now Playing"));
+}
+
 static void a_toast_disappears_after_a_while(void)
 {
     start_app_with_library();
@@ -4760,6 +4787,8 @@ int main(void)
         TEST_CASE(holding_back_previews_a_page_and_release_keeps_it),
         TEST_CASE(holding_back_then_play_cancels_the_page_jump),
         TEST_CASE(an_unchanged_back_hold_still_goes_home),
+        TEST_CASE(holding_back_at_a_list_boundary_does_not_go_home),
+        TEST_CASE(holding_menu_at_max_brightness_does_not_fall_back_to_equalizer),
         TEST_CASE(a_toast_disappears_after_a_while),
         TEST_CASE(playlists_open_from_the_music_menu),
         TEST_CASE(holding_play_on_a_folder_adds_it_to_playlists),
