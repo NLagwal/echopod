@@ -32,12 +32,7 @@ static bool detail_text_is(PlayerStatus status, const char *expected)
 
 static NowPlayingCommand command(Key key, KeyGesture gesture)
 {
-    return now_playing_command_for((KeyEvent){.key = key, .gesture = gesture}, false);
-}
-
-static NowPlayingCommand scrub_command(Key key, KeyGesture gesture)
-{
-    return now_playing_command_for((KeyEvent){.key = key, .gesture = gesture}, true);
+    return now_playing_command_for((KeyEvent){.key = key, .gesture = gesture});
 }
 
 static void a_volume_tap_changes_the_volume(void)
@@ -54,30 +49,10 @@ static void holding_volume_up_skips_forward_and_volume_down_skips_back(void)
     CHECK_EQUAL(NOW_PLAYING_NONE, command(KEY_VOLUME_DOWN, KEY_GESTURE_REPEAT));
 }
 
-static void play_toggles_pause_and_a_long_play_starts_seeking(void)
+static void play_toggles_pause_and_holding_it_is_reserved_for_layers(void)
 {
     CHECK_EQUAL(NOW_PLAYING_TOGGLE_PAUSE, command(KEY_PLAY, KEY_GESTURE_PRESS));
-    CHECK_EQUAL(NOW_PLAYING_SCRUB_START, command(KEY_PLAY, KEY_GESTURE_LONG_PRESS));
-}
-
-static void while_seeking_volume_keys_move_the_target(void)
-{
-    CHECK_EQUAL(NOW_PLAYING_SCRUB_FORWARD, scrub_command(KEY_VOLUME_UP, KEY_GESTURE_PRESS));
-    CHECK_EQUAL(NOW_PLAYING_SCRUB_FORWARD_FAST,
-                scrub_command(KEY_VOLUME_UP, KEY_GESTURE_LONG_PRESS));
-    CHECK_EQUAL(NOW_PLAYING_SCRUB_FORWARD_FAST, scrub_command(KEY_VOLUME_UP, KEY_GESTURE_REPEAT));
-    CHECK_EQUAL(NOW_PLAYING_SCRUB_BACK, scrub_command(KEY_VOLUME_DOWN, KEY_GESTURE_PRESS));
-    CHECK_EQUAL(NOW_PLAYING_SCRUB_BACK_FAST,
-                scrub_command(KEY_VOLUME_DOWN, KEY_GESTURE_LONG_PRESS));
-    CHECK_EQUAL(NOW_PLAYING_SCRUB_BACK_FAST, scrub_command(KEY_VOLUME_DOWN, KEY_GESTURE_REPEAT));
-}
-
-static void while_seeking_play_commits_and_back_cancels(void)
-{
-    CHECK_EQUAL(NOW_PLAYING_SCRUB_COMMIT, scrub_command(KEY_PLAY, KEY_GESTURE_PRESS));
-    CHECK_EQUAL(NOW_PLAYING_SCRUB_CANCEL, scrub_command(KEY_BACK, KEY_GESTURE_PRESS));
-    CHECK_EQUAL(NOW_PLAYING_HOME, scrub_command(KEY_BACK, KEY_GESTURE_LONG_PRESS));
-    CHECK_EQUAL(NOW_PLAYING_NONE, scrub_command(KEY_MENU, KEY_GESTURE_PRESS));
+    CHECK_EQUAL(NOW_PLAYING_NONE, command(KEY_PLAY, KEY_GESTURE_LONG_PRESS));
 }
 
 static void the_seek_target_stays_inside_the_track(void)
@@ -124,9 +99,7 @@ static void skips_and_pauses_show_a_badge_for_the_new_state(void)
     CHECK_EQUAL(NOW_PLAYING_FEEDBACK_PLAY,
                 now_playing_feedback_for(NOW_PLAYING_TOGGLE_PAUSE, PLAYER_PLAYING));
     CHECK_EQUAL(NOW_PLAYING_FEEDBACK_NONE,
-                now_playing_feedback_for(NOW_PLAYING_LEAVE, PLAYER_PLAYING));
-    CHECK_EQUAL(NOW_PLAYING_FEEDBACK_NONE,
-                now_playing_feedback_for(NOW_PLAYING_SCRUB_START, PLAYER_PLAYING));
+                now_playing_feedback_for(NOW_PLAYING_NONE, PLAYER_PLAYING));
 }
 
 static void the_volume_bar_stays_longer_than_a_badge(void)
@@ -211,7 +184,7 @@ static void the_detail_line_shows_the_chapter_of_a_book_with_chapters(void)
 
 static NowPlayingCommand controlled(Key key, KeyGesture gesture, NowPlayingControls controls)
 {
-    return now_playing_command_with((KeyEvent){.key = key, .gesture = gesture}, false, controls);
+    return now_playing_command_with((KeyEvent){.key = key, .gesture = gesture}, controls);
 }
 
 static void tap_skip_hold_volume_swaps_the_rocker_gestures(void)
@@ -251,13 +224,11 @@ static void the_menu_button_can_skip_to_the_next_track(void)
     CHECK_EQUAL(NOW_PLAYING_EQUALIZER, controlled(KEY_MENU, KEY_GESTURE_LONG_PRESS, controls));
 }
 
-static void a_turned_rocker_swaps_volume_skip_and_scrub(void)
+static void a_turned_rocker_swaps_volume_and_skip(void)
 {
     NowPlayingControls controls = {.rocker = ROCKER_VOLUME_SKIP, .volume_turned = true};
     CHECK_EQUAL(NOW_PLAYING_VOLUME_DOWN, controlled(KEY_VOLUME_UP, KEY_GESTURE_PRESS, controls));
     CHECK_EQUAL(NOW_PLAYING_NEXT, controlled(KEY_VOLUME_DOWN, KEY_GESTURE_LONG_PRESS, controls));
-    KeyEvent forward = {.key = KEY_VOLUME_DOWN, .gesture = KEY_GESTURE_PRESS};
-    CHECK_EQUAL(NOW_PLAYING_SCRUB_FORWARD, now_playing_command_with(forward, true, controls));
 }
 
 static void controls_follow_the_saved_options(void)
@@ -281,7 +252,7 @@ int main(void)
     static const TestCase cases[] = {
         TEST_CASE(the_detail_line_shows_the_chapter_of_a_book_with_chapters),
         TEST_CASE(tap_skip_hold_volume_swaps_the_rocker_gestures),
-        TEST_CASE(a_turned_rocker_swaps_volume_skip_and_scrub),
+        TEST_CASE(a_turned_rocker_swaps_volume_and_skip),
         TEST_CASE(hold_to_seek_moves_within_the_track),
         TEST_CASE(holding_while_the_volume_shows_keeps_changing_it),
         TEST_CASE(the_menu_button_can_skip_to_the_next_track),
@@ -294,9 +265,7 @@ int main(void)
         TEST_CASE(the_detail_line_leaves_out_what_is_unknown),
         TEST_CASE(a_volume_tap_changes_the_volume),
         TEST_CASE(holding_volume_up_skips_forward_and_volume_down_skips_back),
-        TEST_CASE(play_toggles_pause_and_a_long_play_starts_seeking),
-        TEST_CASE(while_seeking_volume_keys_move_the_target),
-        TEST_CASE(while_seeking_play_commits_and_back_cancels),
+        TEST_CASE(play_toggles_pause_and_holding_it_is_reserved_for_layers),
         TEST_CASE(the_seek_target_stays_inside_the_track),
         TEST_CASE(menu_opens_up_next_and_holding_it_opens_the_equalizer),
         TEST_CASE(back_leaves_and_a_long_back_goes_home),

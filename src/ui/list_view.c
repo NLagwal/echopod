@@ -330,9 +330,6 @@ static Row draw_detail(const ListView *view, Canvas *canvas, Row row, uint32_t n
     }
     TextStyle style = row_style(view, row.selected, view->theme->colors->text_secondary);
     bool narrow = theme_is_portrait(view->theme);
-    if (narrow) {
-        style.font = view->theme->fonts.small;
-    }
     int full_width = text_width(style.font, detail);
     int width = full_width;
     if (model->detail_max_width > 0 && width > model->detail_max_width) {
@@ -366,14 +363,6 @@ static void draw_label(const ListView *view, Canvas *canvas, Row row, uint32_t n
     TextStyle style = row_style(view, row.selected, view->theme->colors->text);
     Label label = {.area = row.text, .text = text};
     int width = text_width(style.font, text);
-    const Font *small = view->theme->fonts.small;
-    if (width > row.text.width && small != NULL && small != style.font) {
-        int small_width = text_width(small, text);
-        if (small_width <= row.text.width) {
-            style.font = small;
-            width = small_width;
-        }
-    }
     if (width <= row.text.width || !marquee_enabled()) {
         label_draw(canvas, style, label);
         return;

@@ -338,11 +338,11 @@ void status_bar_draw(Canvas *canvas, const Theme *theme, StatusBarState state)
         draw_icon(canvas, theme, THEME_ICON_STATUS_PAUSE, (Icon){.area = icon, .color = color});
     }
     if (state.play_modes && state.shuffle) {
-        icon_draw_shuffle(canvas, status_bar_shuffle_area(theme), color);
+        icon_draw_mode(canvas, status_bar_shuffle_area(theme), color, MODE_ICON_SHUFFLE, 0, 1);
     }
     if (state.play_modes && state.repeat != STATUS_REPEAT_OFF) {
-        icon_draw_repeat(canvas, status_bar_repeat_icon_area(theme, state), color,
-                         state.repeat == STATUS_REPEAT_ONE);
+        icon_draw_mode(canvas, status_bar_repeat_icon_area(theme, state), color, MODE_ICON_REPEAT,
+                       state.repeat == STATUS_REPEAT_ONE, 1);
     }
     if (state.battery_known) {
         draw_battery(canvas, theme, state);

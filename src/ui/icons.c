@@ -170,6 +170,12 @@ static const uint16_t REPEAT_MARK[MODE_ROWS] = {0x400,  0xFFE,  0x1401, 0x1001, 
                                                 0x1001, 0x1001, 0x1005, 0xFFE,  0x004};
 static const uint16_t REPEAT_ONE_MARK[MODE_ROWS] = {0x400,  0xFFE,  0x1401, 0x1041, 0x1061, 0x1041,
                                                     0x1041, 0x10E1, 0x1005, 0xFFE,  0x004};
+static const uint16_t BRIGHTNESS_MARKS[4][MODE_ROWS] = {
+    {0x0380, 0x00E0, 0x0070, 0x0030, 0x0038, 0x0038, 0x0038, 0x0030, 0x0070, 0x00E0, 0x0380},
+    {0x00E0, 0x03F8, 0x067C, 0x0C7E, 0x0C7E, 0x087E, 0x0C7E, 0x0C7E, 0x067C, 0x03F8, 0x00E0},
+    {0x00E0, 0x03F8, 0x07FC, 0x0FFE, 0x0FFE, 0x0FFE, 0x0FFE, 0x0FFE, 0x07FC, 0x03F8, 0x00E0},
+    {0x0040, 0x0444, 0x02E8, 0x01F0, 0x07FC, 0x0FFE, 0x07FC, 0x01F0, 0x02E8, 0x0444, 0x0040},
+};
 
 static void draw_mode_mark(Canvas *canvas, Rect area, Color color, const uint16_t *rows, int scale)
 {
@@ -228,22 +234,14 @@ Rect icon_ink_area(const Theme *theme, Icon icon)
     return (Rect){origin.x + first, origin.y, last - first + 1, mask->height};
 }
 
-void icon_draw_shuffle(Canvas *canvas, Rect area, Color color)
+void icon_draw_mode(Canvas *canvas, Rect area, Color color, ModeIcon icon, uint8_t value, int scale)
 {
-    draw_mode_mark(canvas, area, color, SHUFFLE_MARK, 1);
-}
-
-void icon_draw_repeat(Canvas *canvas, Rect area, Color color, bool one)
-{
-    draw_mode_mark(canvas, area, color, one ? REPEAT_ONE_MARK : REPEAT_MARK, 1);
-}
-
-void icon_draw_shuffle_scaled(Canvas *canvas, Rect area, Color color, int scale)
-{
-    draw_mode_mark(canvas, area, color, SHUFFLE_MARK, scale);
-}
-
-void icon_draw_repeat_scaled(Canvas *canvas, Rect area, Color color, bool one, int scale)
-{
-    draw_mode_mark(canvas, area, color, one ? REPEAT_ONE_MARK : REPEAT_MARK, scale);
+    const uint16_t *mark = SHUFFLE_MARK;
+    if (icon == MODE_ICON_BRIGHTNESS) {
+        int stage = value <= 2 ? 0 : value <= 5 ? 1 : value <= 8 ? 2 : 3;
+        mark = BRIGHTNESS_MARKS[stage];
+    } else if (icon == MODE_ICON_REPEAT) {
+        mark = value ? REPEAT_ONE_MARK : REPEAT_MARK;
+    }
+    draw_mode_mark(canvas, area, color, mark, scale);
 }

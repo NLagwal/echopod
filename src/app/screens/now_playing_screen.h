@@ -34,13 +34,6 @@ typedef enum NowPlayingCommand {
     NOW_PLAYING_VOLUME_DOWN,
     NOW_PLAYING_LEAVE,
     NOW_PLAYING_HOME,
-    NOW_PLAYING_SCRUB_START,
-    NOW_PLAYING_SCRUB_FORWARD,
-    NOW_PLAYING_SCRUB_FORWARD_FAST,
-    NOW_PLAYING_SCRUB_BACK,
-    NOW_PLAYING_SCRUB_BACK_FAST,
-    NOW_PLAYING_SCRUB_COMMIT,
-    NOW_PLAYING_SCRUB_CANCEL,
     NOW_PLAYING_UP_NEXT,
     NOW_PLAYING_EQUALIZER,
     NOW_PLAYING_SEEK_FORWARD,
@@ -105,9 +98,8 @@ typedef struct NowPlayingScreen {
     bool lyrics_view;
 } NowPlayingScreen;
 
-NowPlayingCommand now_playing_command_for(KeyEvent event, bool scrubbing);
-NowPlayingCommand now_playing_command_with(KeyEvent event, bool scrubbing,
-                                           NowPlayingControls controls);
+NowPlayingCommand now_playing_command_for(KeyEvent event);
+NowPlayingCommand now_playing_command_with(KeyEvent event, NowPlayingControls controls);
 NowPlayingControls now_playing_controls_of(const uint8_t *options);
 uint32_t now_playing_scrub_target(uint32_t position_ms, uint32_t duration_ms, int32_t delta_ms);
 const char *now_playing_codec_name(HalAudioCodec codec);

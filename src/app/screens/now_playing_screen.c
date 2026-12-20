@@ -176,29 +176,6 @@ uint32_t now_playing_scrub_target(uint32_t position_ms, uint32_t duration_ms, in
     return target > duration_ms ? duration_ms : (uint32_t)target;
 }
 
-static NowPlayingCommand scrub_command_for(KeyEvent event)
-{
-    bool held = event.gesture != KEY_GESTURE_PRESS;
-    switch (event.key) {
-    case KEY_VOLUME_UP:
-        return held ? NOW_PLAYING_SCRUB_FORWARD_FAST : NOW_PLAYING_SCRUB_FORWARD;
-    case KEY_VOLUME_DOWN:
-        return held ? NOW_PLAYING_SCRUB_BACK_FAST : NOW_PLAYING_SCRUB_BACK;
-    case KEY_PLAY:
-        return by_gesture(event.gesture, NOW_PLAYING_SCRUB_COMMIT, NOW_PLAYING_NONE);
-    case KEY_BACK:
-        return by_gesture(event.gesture, NOW_PLAYING_SCRUB_CANCEL, NOW_PLAYING_HOME);
-    case KEY_WHEEL_UP:
-        return NOW_PLAYING_SCRUB_BACK;
-    case KEY_WHEEL_DOWN:
-        return NOW_PLAYING_SCRUB_FORWARD;
-    case KEY_MENU:
-    case KEY_POWER:
-        return NOW_PLAYING_NONE;
-    }
-    return NOW_PLAYING_NONE;
-}
-
 NowPlayingControls now_playing_controls_of(const uint8_t *options)
 {
     if (options == NULL) {
@@ -226,24 +203,20 @@ static NowPlayingCommand rocker_command(KeyGesture gesture, NowPlayingControls c
     return by_gesture(gesture, volume, skip);
 }
 
-NowPlayingCommand now_playing_command_for(KeyEvent event, bool scrubbing)
+NowPlayingCommand now_playing_command_for(KeyEvent event)
 {
-    return now_playing_command_with(event, scrubbing, (NowPlayingControls){0});
+    return now_playing_command_with(event, (NowPlayingControls){0});
 }
 
-NowPlayingCommand now_playing_command_with(KeyEvent event, bool scrubbing,
-                                           NowPlayingControls controls)
+NowPlayingCommand now_playing_command_with(KeyEvent event, NowPlayingControls controls)
 {
     event.key = rocker_key(event.key, controls.volume_turned);
-    if (scrubbing) {
-        return scrub_command_for(event);
-    }
     switch (event.key) {
     case KEY_VOLUME_UP:
     case KEY_VOLUME_DOWN:
         return rocker_command(event.gesture, controls, event.key == KEY_VOLUME_UP);
     case KEY_PLAY:
-        return by_gesture(event.gesture, NOW_PLAYING_TOGGLE_PAUSE, NOW_PLAYING_SCRUB_START);
+        return by_gesture(event.gesture, NOW_PLAYING_TOGGLE_PAUSE, NOW_PLAYING_NONE);
     case KEY_BACK:
         return by_gesture(event.gesture, NOW_PLAYING_LEAVE, NOW_PLAYING_HOME);
     case KEY_MENU:
@@ -304,52 +277,6 @@ int now_playing_volume_width(uint8_t volume, int width)
     return level * width / SETTINGS_VOLUME_MAX;
 }
 
-static void move_scrub(NowPlayingScreen *now_playing, int32_t delta_ms)
-{
-    now_playing->scrub_position_ms = now_playing_scrub_target(
-        now_playing->scrub_position_ms, now_playing->status.duration_ms, delta_ms);
-}
-
-static void start_scrub(NowPlayingScreen *now_playing)
-{
-    now_playing->scrubbing = now_playing->status.has_track;
-    now_playing->scrub_position_ms = now_playing->status.position_ms;
-}
-
-static void commit_scrub(NowPlayingScreen *now_playing)
-{
-    player_seek(now_playing->config.player, now_playing->scrub_position_ms);
-    now_playing->scrubbing = false;
-}
-
-static ScreenAction run_scrub_command(NowPlayingScreen *now_playing, NowPlayingCommand command)
-{
-    switch (command) {
-    case NOW_PLAYING_SCRUB_START:
-        start_scrub(now_playing);
-        break;
-    case NOW_PLAYING_SCRUB_FORWARD:
-        move_scrub(now_playing, NOW_PLAYING_SCRUB_STEP_MS);
-        break;
-    case NOW_PLAYING_SCRUB_FORWARD_FAST:
-        move_scrub(now_playing, NOW_PLAYING_SCRUB_FAST_STEP_MS);
-        break;
-    case NOW_PLAYING_SCRUB_BACK:
-        move_scrub(now_playing, -NOW_PLAYING_SCRUB_STEP_MS);
-        break;
-    case NOW_PLAYING_SCRUB_BACK_FAST:
-        move_scrub(now_playing, -NOW_PLAYING_SCRUB_FAST_STEP_MS);
-        break;
-    case NOW_PLAYING_SCRUB_COMMIT:
-        commit_scrub(now_playing);
-        break;
-    default:
-        now_playing->scrubbing = false;
-        break;
-    }
-    return screen_action_none();
-}
-
 static ScreenAction run_command(NowPlayingScreen *now_playing, NowPlayingCommand command)
 {
     Player *player = now_playing->config.player;
@@ -391,14 +318,6 @@ static ScreenAction run_command(NowPlayingScreen *now_playing, NowPlayingCommand
         now_playing->scrubbing = false;
         now_playing->lyrics_view = false;
         return screen_action_pop_to_root();
-    case NOW_PLAYING_SCRUB_START:
-    case NOW_PLAYING_SCRUB_FORWARD:
-    case NOW_PLAYING_SCRUB_FORWARD_FAST:
-    case NOW_PLAYING_SCRUB_BACK:
-    case NOW_PLAYING_SCRUB_BACK_FAST:
-    case NOW_PLAYING_SCRUB_COMMIT:
-    case NOW_PLAYING_SCRUB_CANCEL:
-        return run_scrub_command(now_playing, command);
     case NOW_PLAYING_NONE:
         break;
     }
@@ -510,7 +429,7 @@ static ScreenAction handle_key(void *context, KeyEvent event, uint32_t now_ms)
     controls.volume_shown = now_playing->feedback == NOW_PLAYING_FEEDBACK_VOLUME &&
                             now_ms - now_playing->feedback_started_ms < NOW_PLAYING_VOLUME_HOLD_MS;
     now_playing->now_ms = now_ms;
-    NowPlayingCommand command = now_playing_command_with(event, now_playing->scrubbing, controls);
+    NowPlayingCommand command = now_playing_command_with(event, controls);
     ScreenAction action = run_command(now_playing, command);
     refresh(now_playing, now_ms);
     NowPlayingFeedback feedback = now_playing_feedback_for(command, now_playing->status.state);
