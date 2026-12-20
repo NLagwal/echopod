@@ -13,6 +13,7 @@ typedef struct ChoiceConfig {
     const StringId *option_ids;
     int option_count;
     int (*current)(const void *context);
+    const char *(*detail)(const void *context, int index);
     void (*choose)(void *context, int index);
     void (*preview)(void *context, int index);
     void (*cancel)(void *context);

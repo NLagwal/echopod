@@ -1045,10 +1045,24 @@ static int button_action_current(const void *context)
     const SettingsScreens *screens = context;
     return screens->context.store->settings.button_actions[screens->buttons.selected];
 }
+static const char *button_action_summary(const void *context, int index)
+{
+    const SettingsScreens *screens = context;
+    if (index < 0 || index >= PLAYBACK_BUTTON_COUNT) {
+        return NULL;
+    }
+    uint8_t action = screens->context.store->settings.button_actions[index];
+    if (action == BUTTON_ACTION_DEFAULT || action >= BUTTON_ACTION_COUNT) {
+        return NULL;
+    }
+    return i18n_text(BUTTON_ACTION_LABELS[action]);
+}
+
 static void button_show(SettingsScreens *screens, bool action)
 {
     screens->buttons.action = action;
     ChoiceConfig config = {.current = action ? button_action_current : no_mark,
+                           .detail = action ? NULL : button_action_summary,
                            .context = screens,
                            .theme = screens->theme};
     int selected = screens->buttons.selected;

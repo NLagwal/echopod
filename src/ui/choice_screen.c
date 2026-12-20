@@ -29,6 +29,13 @@ static const char *option_mark(const void *context, int index)
     return choice->config.current(choice->config.context) == index ? CHECK_MARK : NULL;
 }
 
+static const char *option_detail(const void *context, int index)
+{
+    const ChoiceScreen *choice = context;
+    return choice->config.detail != NULL ? choice->config.detail(choice->config.context, index)
+                                         : option_mark(context, index);
+}
+
 static ScreenAction choose_option(void *context, int index)
 {
     ChoiceScreen *choice = context;
@@ -88,7 +95,7 @@ Screen *choice_screen_init(ChoiceScreen *choice, ChoiceConfig config)
     choice->config = config;
     choice->now_ms = 0;
     choice->model = (ListModel){
-        .context = choice, .count = option_count, .label = option_label, .detail = option_mark};
+        .context = choice, .count = option_count, .label = option_label, .detail = option_detail};
     list_view_init(&choice->list, &choice->model, config.theme, 0);
     choice->screen = (Screen){
         .title = config.title,

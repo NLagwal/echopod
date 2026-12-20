@@ -66,6 +66,31 @@ static ScreenAction press(Screen *screen, Key key, KeyGesture gesture)
     return screen->handle_key(screen->context, (KeyEvent){key, gesture}, 100);
 }
 
+static const char *detail_option(const void *context, int index)
+{
+    (void)context;
+    return index == 1 ? "one" : NULL;
+}
+
+static void a_detail_callback_replaces_the_mark(void)
+{
+    current_value = 1;
+    ChoiceConfig config = {
+        .title = "Pick",
+        .options = OPTIONS,
+        .option_count = OPTION_COUNT,
+        .current = current_option,
+        .detail = detail_option,
+        .choose = choose_option,
+        .context = NULL,
+        .theme = &TEST_THEME,
+    };
+    Screen *screen = choice_screen_init(&choice, config);
+    screen->enter(screen->context, 0);
+    CHECK(choice.model.detail(choice.model.context, 0) == NULL);
+    CHECK(choice.model.detail(choice.model.context, 1) != NULL);
+}
+
 static void the_choice_title_is_the_screen_title(void)
 {
     Screen *screen = open_choice(0);
@@ -169,6 +194,7 @@ static void choosing_keeps_the_preview_without_canceling(void)
 int main(void)
 {
     static const TestCase cases[] = {
+        TEST_CASE(a_detail_callback_replaces_the_mark),
         TEST_CASE(the_choice_title_is_the_screen_title),
         TEST_CASE(the_current_option_starts_selected),
         TEST_CASE(the_current_option_is_marked),
