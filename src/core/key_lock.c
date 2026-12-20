@@ -19,11 +19,16 @@ KeyLockVerdict key_lock_transition(KeyLock *lock, Key key, bool pressed, uint32_
     set_held(lock, key, pressed);
     if (combo_key(key)) {
         bool both = held(lock, KEY_PLAY) && held(lock, KEY_POWER);
-        if (pressed && !was_held && both && !lock->combo) {
-            lock->combo = true;
-            lock->combo_done = false;
-            lock->combo_since_ms = now_ms;
-            return KEY_LOCK_COMBO_STARTED;
+        if (pressed && !was_held && !lock->combo) {
+            if (both && now_ms - lock->combo_since_ms <= KEY_LOCK_COMBO_WINDOW_MS) {
+                lock->combo = true;
+                lock->combo_done = false;
+                lock->combo_since_ms = now_ms;
+                return KEY_LOCK_COMBO_STARTED;
+            }
+            if (!both) {
+                lock->combo_since_ms = now_ms;
+            }
         }
         if (lock->combo) {
             if (pressed && !was_held && both && !lock->combo_done) {

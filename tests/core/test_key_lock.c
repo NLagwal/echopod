@@ -41,6 +41,15 @@ static void a_short_combo_does_not_toggle(void)
     CHECK(!lock.locked);
     CHECK(!key_lock_update(&lock, 1400));
 }
+static void a_late_second_key_does_not_start_the_combo(void)
+{
+    KeyLock lock = {0};
+    CHECK_EQUAL(KEY_LOCK_PASS, key_lock_transition(&lock, KEY_PLAY, true, 100));
+    CHECK_EQUAL(KEY_LOCK_PASS, key_lock_transition(&lock, KEY_POWER, true, 500));
+    CHECK(!key_lock_update(&lock, 1500));
+    CHECK(!lock.locked);
+    CHECK(!lock.combo);
+}
 static void interrupt_clears_the_combo(void)
 {
     KeyLock lock = {0};
@@ -56,6 +65,7 @@ int main(void)
         TEST_CASE(unlocked_keys_pass),
         TEST_CASE(holding_play_and_power_locks_and_unlocks),
         TEST_CASE(a_short_combo_does_not_toggle),
+        TEST_CASE(a_late_second_key_does_not_start_the_combo),
         TEST_CASE(interrupt_clears_the_combo),
     };
     return test_run_all(cases, TEST_CASE_COUNT(cases));

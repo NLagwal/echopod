@@ -3,7 +3,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 enum {
-    KEY_LOCK_HOLD_MS = 1000
+    KEY_LOCK_HOLD_MS = 1000,
+    KEY_LOCK_COMBO_WINDOW_MS = 250
 };
 typedef enum KeyLockVerdict {
     KEY_LOCK_PASS,
