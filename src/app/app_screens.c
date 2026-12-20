@@ -342,7 +342,9 @@ ECHO_STARTUP_CODE Screen *app_screens_init(AppScreens *screens, AppScreensContex
     UpNextConfig up_next = {.library = &context.store->library,
                             .theme = theme,
                             .player = context.player,
-                            .now_playing = &screens->now_playing};
+                            .now_playing = &screens->now_playing,
+                            .favorites = context.favorites,
+                            .toast = context.toast};
     NowPlayingConfig now_playing = {.player = context.player,
                                     .library = &context.store->library,
                                     .theme = theme,

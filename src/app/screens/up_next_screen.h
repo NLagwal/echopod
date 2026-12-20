@@ -2,12 +2,14 @@
 
 #include <stdint.h>
 
+#include "engine/favorites_store.h"
 #include "engine/player.h"
 #include "library/library.h"
 #include "screens/now_playing_screen.h"
 #include "ui/list_view.h"
 #include "ui/screen.h"
 #include "ui/theme.h"
+#include "ui/toast.h"
 
 enum {
     UP_NEXT_ROWS = 11,
@@ -21,6 +23,8 @@ typedef struct UpNextConfig {
     const Theme *theme;
     Player *player;
     NowPlayingScreen *now_playing;
+    FavoritesStore *favorites;
+    Toast *toast;
 } UpNextConfig;
 
 typedef struct UpNextScreen {

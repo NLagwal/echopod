@@ -46,10 +46,10 @@ void settings_store_load(SettingsStore *store)
     }
 }
 
-bool settings_store_save(SettingsStore *store)
+bool settings_store_save_candidate(SettingsStore *store, const Settings *settings)
 {
     uint8_t bytes[SETTINGS_FILE_SIZE];
-    settings_encode(&store->settings, bytes);
+    settings_encode(settings, bytes);
     uint32_t hash = bytes_hash(bytes, SETTINGS_FILE_SIZE);
     if (!store->has_saved || hash != store->saved_hash) {
         if (!hal_file_write(SETTINGS_STORE_PATH, bytes, sizeof bytes)) {
@@ -58,7 +58,13 @@ bool settings_store_save(SettingsStore *store)
         store->saved_hash = hash;
         store->has_saved = true;
     }
+    store->settings = *settings;
     return true;
+}
+
+bool settings_store_save(SettingsStore *store)
+{
+    return settings_store_save_candidate(store, &store->settings);
 }
 
 void settings_store_capture(SettingsStore *store, PlayerStatus playback)

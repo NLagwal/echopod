@@ -118,6 +118,7 @@ bool now_playing_feedback_visible(NowPlayingFeedback feedback, uint32_t started_
                                   uint32_t now_ms);
 int now_playing_volume_width(uint8_t volume, int width);
 const char *now_playing_lyric(const NowPlayingScreen *now_playing);
+uint32_t now_playing_next_lyric_ms(const NowPlayingScreen *now_playing, uint32_t position_ms);
 const ThemeColors *now_playing_face_colors(const NowPlayingScreen *now_playing);
 void now_playing_follow(NowPlayingScreen *now_playing, uint32_t now_ms);
 bool now_playing_has_lyrics(const NowPlayingScreen *now_playing);

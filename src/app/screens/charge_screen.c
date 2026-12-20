@@ -2,6 +2,8 @@
 
 #include "core/i18n.h"
 #include "core/string_builder.h"
+#include "gfx/font.h"
+#include "gfx/text.h"
 #include "ui/icons.h"
 #include "ui/label.h"
 
@@ -17,7 +19,8 @@ enum {
     TEXT_GAP = 14,
     TEXT_HEIGHT = 22,
     HINT_BOTTOM = 10,
-    HINT_HEIGHT = 16,
+    HINT_LINES = 2,
+    HINT_PADDING = 4,
     FULL_PERCENT = 100,
     TEXT_CAPACITY = 48,
     PERCENT_CAPACITY = 8
@@ -74,6 +77,24 @@ void charge_screen_text(HalBattery battery, char *text, size_t capacity)
     i18n_format(&builder, STR_CHARGE_CHARGING_PERCENT, arguments, 1);
 }
 
+static int hint_rows(const Font *font, const char *text, int width)
+{
+    int rows = 0;
+    const char *cursor = text;
+    while (rows < HINT_LINES && cursor != NULL && *cursor != '\0') {
+        while (*cursor == ' ') {
+            cursor++;
+        }
+        LabelRow row = label_wrap(font, cursor, width);
+        if (row.byte_count == 0) {
+            break;
+        }
+        cursor += row.byte_count;
+        rows++;
+    }
+    return rows;
+}
+
 void charge_screen_draw(Canvas *canvas, const Theme *theme, HalBattery battery)
 {
     int width = theme->metrics.screen_width;
@@ -90,9 +111,25 @@ void charge_screen_draw(Canvas *canvas, const Theme *theme, HalBattery battery)
     label_draw(canvas, style,
                (Label){.area = label_centered_area(style.font, line, text), .text = text});
     const char *hint_text = i18n_text(STR_CHARGE_HINT);
-    Rect hint = {0, height - HINT_BOTTOM - HINT_HEIGHT, width, HINT_HEIGHT};
     TextStyle small = {.font = theme->fonts.small, .color = theme->colors->text_tertiary};
-    label_draw(
-        canvas, small,
-        (Label){.area = label_centered_area(small.font, hint, hint_text), .text = hint_text});
+    int line_height = font_line_height(small.font);
+    int width_available = width - 2 * HINT_PADDING;
+    int lines = hint_rows(small.font, hint_text, width_available);
+    Rect hint = {HINT_PADDING, height - HINT_BOTTOM - line_height * lines, width_available,
+                 line_height * lines};
+    const char *cursor = hint_text;
+    for (int row = 0; row < lines; row++) {
+        while (*cursor == ' ') {
+            cursor++;
+        }
+        LabelRow text_row = label_wrap(small.font, cursor, width_available);
+        if (text_row.byte_count == 0) {
+            break;
+        }
+        Rect row_area = {hint.x + (hint.width - text_row.width) / 2, hint.y + row * line_height,
+                         text_row.width, line_height};
+        Point pen = {row_area.x, label_baseline(small.font, row_area)};
+        text_draw_span(canvas, small, pen, (TextSpan){cursor, text_row.byte_count});
+        cursor += text_row.byte_count;
+    }
 }

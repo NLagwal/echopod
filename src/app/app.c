@@ -837,6 +837,17 @@ static void mapped_action(ButtonAction action, uint32_t now_ms)
         toast_show(&app.toast, i18n_text(text), now_ms);
         break;
     }
+    case BUTTON_ACTION_FAVORITE_ALBUM: {
+        PlayerStatus status = player_status(&app.player);
+        LibraryTrack track;
+        if (!status.has_track || !library_read_track(&app.library.library, status.track, &track)) {
+            toast_show(&app.toast, i18n_text(STR_MENU_NOTHING_IS_PLAYING), now_ms);
+            break;
+        }
+        FavoriteResult result = favorites_store_toggle_album(&app.favorites, track.album);
+        toast_show(&app.toast, favorites_store_message(result), now_ms);
+        break;
+    }
     default:
         break;
     }
@@ -1293,7 +1304,19 @@ static void render_frame(void)
         PlayerStatus status = player_status(&app.player);
         if (status.state == PLAYER_PLAYING && status.has_track) {
             uint32_t wait = NOW_PLAYING_REFRESH_MS - status.position_ms % NOW_PLAYING_REFRESH_MS;
-            schedule_render(now_ms + (wait < 50 ? 50 : wait));
+            uint32_t delay = wait < 50 ? 50 : wait;
+            uint32_t next_lyric =
+                now_playing_next_lyric_ms(&app.screens.now_playing, status.position_ms);
+            if (next_lyric != UINT32_MAX) {
+                uint32_t until_lyric = next_lyric - status.position_ms;
+                if (until_lyric < 20) {
+                    until_lyric = 20;
+                }
+                if (until_lyric < delay) {
+                    delay = until_lyric;
+                }
+            }
+            schedule_render(now_ms + delay);
         }
     }
     if (animations && top_screen() == &app.screens.home.screen) {

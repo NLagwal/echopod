@@ -312,6 +312,19 @@ int lyrics_current(const Lyrics *lyrics, uint32_t position_ms, uint32_t duration
     return found;
 }
 
+uint32_t lyrics_next_time(const Lyrics *lyrics, uint32_t position_ms)
+{
+    if (!lyrics->synced) {
+        return UINT32_MAX;
+    }
+    for (uint16_t index = 0; index < lyrics->count; index++) {
+        if (lyrics->lines[index].time_ms > position_ms) {
+            return lyrics->lines[index].time_ms;
+        }
+    }
+    return UINT32_MAX;
+}
+
 const char *lyrics_line(const Lyrics *lyrics, int index)
 {
     return index >= 0 && index < lyrics->count ? lyrics->text + lyrics->lines[index].text : "";

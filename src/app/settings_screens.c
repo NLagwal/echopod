@@ -10,6 +10,7 @@
 #include "default_theme.h"
 #include "hal/audio.h"
 #include "hal/clock.h"
+#include "hal/display.h"
 #include "hal/storage.h"
 #include "hal/system.h"
 #include "library/library.h"
@@ -139,23 +140,37 @@ static const Settings *settings_of(const void *context)
 static Settings *editable_settings(void *context)
 {
     SettingsContext *settings = context;
-    return &settings->store->settings;
+    if (!settings->draft_active) {
+        settings->draft = settings->store->settings;
+        settings->draft_active = true;
+    }
+    return &settings->draft;
 }
 
-static void save(SettingsContext *context)
+static bool save(SettingsContext *context)
 {
-    settings_store_capture(context->store, player_status(context->player));
-    if (!settings_store_save(context->store)) {
+    Settings *next = editable_settings(context);
+    PlayerStatus status = player_status(context->player);
+    next->volume = status.volume;
+    next->shuffle = status.shuffle;
+    next->repeat = status.repeat;
+    bool saved = settings_store_save_candidate(context->store, next);
+    context->draft_active = false;
+    if (!saved) {
         StringId text =
             hal_storage_card_ready() ? STR_SETTINGS_SAVE_FAILED : STR_SETTINGS_SAVE_NEEDS_CARD;
         toast_show(context->toast, i18n_text(text), hal_clock_milliseconds());
     }
+    return saved;
 }
 
-static void apply_and_save(SettingsContext *context)
+static bool apply_and_save(SettingsContext *context)
 {
+    if (!save(context)) {
+        return false;
+    }
     settings_store_apply_hardware(&context->store->settings);
-    save(context);
+    return true;
 }
 
 static int current_shuffle(const void *context)
@@ -167,8 +182,11 @@ static int current_shuffle(const void *context)
 static void choose_shuffle(void *context, int index)
 {
     SettingsContext *settings = context;
+    PlayerStatus before = player_status(settings->player);
     player_set_shuffle(settings->player, (ShuffleMode)index, hal_clock_microseconds());
-    save(settings);
+    if (!save(settings)) {
+        player_set_shuffle(settings->player, before.shuffle, hal_clock_microseconds());
+    }
 }
 
 static int current_repeat(const void *context)
@@ -180,8 +198,11 @@ static int current_repeat(const void *context)
 static void choose_repeat(void *context, int index)
 {
     SettingsContext *settings = context;
+    RepeatMode before = player_status(settings->player).repeat;
     player_set_repeat(settings->player, (RepeatMode)index);
-    save(settings);
+    if (!save(settings)) {
+        player_set_repeat(settings->player, before);
+    }
 }
 
 static int current_sleep(const void *context)
@@ -213,8 +234,9 @@ static void choose_timeout(void *context, int index)
 {
     SettingsContext *settings = context;
     editable_settings(context)->screen_timeout = (uint8_t)index;
-    power_policy_set_timeout(settings->power, settings_screen_timeout_ms(settings_of(context)));
-    save(settings);
+    if (save(settings)) {
+        power_policy_set_timeout(settings->power, settings_screen_timeout_ms(settings_of(context)));
+    }
 }
 
 static int current_auto_off(const void *context)
@@ -226,9 +248,10 @@ static void choose_auto_off(void *context, int index)
 {
     SettingsContext *settings = context;
     editable_settings(context)->auto_off = (uint8_t)index;
-    power_policy_set_auto_off(settings->power, settings_auto_off_ms(settings_of(context)),
-                              hal_clock_milliseconds());
-    save(settings);
+    if (save(settings)) {
+        power_policy_set_auto_off(settings->power, settings_auto_off_ms(settings_of(context)),
+                                  hal_clock_milliseconds());
+    }
 }
 
 static int current_brightness(const void *context)
@@ -236,10 +259,25 @@ static int current_brightness(const void *context)
     return settings_of(context)->brightness - SETTINGS_BRIGHTNESS_MIN;
 }
 
+static void cancel_brightness(void *context);
+
 static void choose_brightness(void *context, int index)
 {
     editable_settings(context)->brightness = (uint8_t)(index + SETTINGS_BRIGHTNESS_MIN);
-    apply_and_save(context);
+    if (!apply_and_save(context)) {
+        cancel_brightness(context);
+    }
+}
+
+static void preview_brightness(void *context, int index)
+{
+    (void)context;
+    hal_display_set_brightness((uint8_t)(index + SETTINGS_BRIGHTNESS_MIN));
+}
+
+static void cancel_brightness(void *context)
+{
+    hal_display_set_brightness(settings_of(context)->brightness);
 }
 
 static int current_orientation(const void *context)
@@ -295,8 +333,9 @@ static void choose_output(void *context, int index)
 {
     SettingsContext *settings = context;
     editable_settings(context)->output = (OutputJack)index;
-    apply_and_save(context);
-    toast_show(settings->toast, i18n_text(OUTPUT_MESSAGES[index]), hal_clock_milliseconds());
+    if (apply_and_save(context)) {
+        toast_show(settings->toast, i18n_text(OUTPUT_MESSAGES[index]), hal_clock_milliseconds());
+    }
 }
 
 static const char *describe_output(int current)
@@ -328,8 +367,9 @@ static void choose_usb_mode(void *context, int index)
 {
     SettingsContext *settings = context;
     editable_settings(context)->usb_mode = (UsbMode)index;
-    apply_and_save(context);
-    toast_show(settings->toast, i18n_text(USB_MODE_MESSAGES[index]), hal_clock_milliseconds());
+    if (apply_and_save(context)) {
+        toast_show(settings->toast, i18n_text(USB_MODE_MESSAGES[index]), hal_clock_milliseconds());
+    }
 }
 
 static int current_language(const void *context)
@@ -350,13 +390,19 @@ static void choose_language(void *context, int index)
         return;
     }
     editable_settings(context)->language = LANGUAGE_VALUES[index];
-    save(context);
-    toast_show(settings->toast, i18n_text(STR_LANGUAGE_RESTART), hal_clock_milliseconds());
+    if (save(context)) {
+        toast_show(settings->toast, i18n_text(STR_LANGUAGE_RESTART), hal_clock_milliseconds());
+    }
 }
 
-static uint8_t *option_of(const SettingChoice *choice)
+static const uint8_t *option_of(const SettingChoice *choice)
 {
     return &list_screens->context.store->settings.options[choice->slot - 1];
+}
+
+static uint8_t *editable_option_of(const SettingChoice *choice)
+{
+    return &editable_settings(&list_screens->context)->options[choice->slot - 1];
 }
 
 static int current_slot(const void *context)
@@ -368,7 +414,7 @@ static void choose_slot(void *context, int index)
 {
     const SettingChoice *choice = context;
     SettingsContext *settings = &list_screens->context;
-    *option_of(choice) = (uint8_t)index;
+    *editable_option_of(choice) = (uint8_t)index;
     if (choice->slot - 1 == OPTION_USB_PROMPT || choice->slot - 1 == OPTION_REPLAY_GAIN ||
         choice->slot - 1 == OPTION_TRANSITION_LENGTH) {
         apply_and_save(settings);
@@ -455,9 +501,10 @@ static void choose_rewind(void *context, int index)
 {
     SettingsContext *settings = context;
     bool on = index != 0;
-    settings->store->settings.rewind_on_resume = on;
-    settings->player->rewind_on_resume = on;
-    save(settings);
+    editable_settings(context)->rewind_on_resume = on;
+    if (save(settings) && settings->player != NULL) {
+        settings->player->rewind_on_resume = on;
+    }
 }
 
 static int current_resume_replug(const void *context)
@@ -469,12 +516,13 @@ static void choose_resume_replug(void *context, int index)
 {
     SettingsContext *settings = context;
     bool on = index != 0;
-    settings->store->settings.resume_on_replug = on;
-    settings->player->resume_on_replug = on;
-    if (!on) {
-        settings->player->unplugged_pause = false;
+    editable_settings(context)->resume_on_replug = on;
+    if (save(settings) && settings->player != NULL) {
+        settings->player->resume_on_replug = on;
+        if (!on) {
+            settings->player->unplugged_pause = false;
+        }
     }
-    save(settings);
 }
 
 ECHO_RESIDENT static const SettingChoice CHOICES[SETTINGS_CHOICE_COUNT] = {
@@ -549,13 +597,39 @@ static int current_theme(const void *context)
     return file != THEME_STORE_NONE ? THEME_COUNT + file : current_slot(context);
 }
 
-static void choose_theme(void *context, int index)
+static void preview_theme(void *context, int index)
 {
-    if (index < THEME_COUNT) {
-        choose_slot(context, index);
-        theme_store_choose_builtin(index);
+    (void)context;
+    SettingsScreens *screens = list_screens;
+    if (index < 0 || index >= THEME_COUNT + THEME_STORE_FILES) {
         return;
     }
+    screens->context.store->settings.options[OPTION_THEME] =
+        index < THEME_COUNT ? (uint8_t)index : screens->theme_original_option;
+    theme_store_preview(index);
+}
+
+static void cancel_theme(void *context)
+{
+    (void)context;
+    SettingsScreens *screens = list_screens;
+    screens->context.store->settings.options[OPTION_THEME] = screens->theme_original_option;
+    theme_store_preview(screens->theme_original);
+}
+
+static void choose_theme(void *context, int index)
+{
+    SettingsScreens *screens = list_screens;
+    if (index < THEME_COUNT) {
+        editable_settings(&screens->context)->options[OPTION_THEME] = (uint8_t)index;
+        if (save(&screens->context)) {
+            theme_store_choose_builtin(index);
+        } else {
+            cancel_theme(context);
+        }
+        return;
+    }
+    (void)context;
     (void)theme_store_choose(index - THEME_COUNT);
 }
 
@@ -601,6 +675,8 @@ static ScreenAction open_theme_choice(const SettingChoice *choice)
         options[theme] = theme < THEME_COUNT ? i18n_text(THEME_OPTIONS[theme])
                                              : theme_store_name(theme - THEME_COUNT);
     }
+    screens->theme_original = current_theme(choice);
+    screens->theme_original_option = settings_of(&screens->context)->options[OPTION_THEME];
     ChoiceConfig config = {
         .title = i18n_text(choice->title),
         .options = options,
@@ -608,6 +684,8 @@ static ScreenAction open_theme_choice(const SettingChoice *choice)
         .option_count = THEME_COUNT + files,
         .current = current_theme,
         .choose = choose_theme,
+        .preview = preview_theme,
+        .cancel = cancel_theme,
         .context = (void *)(uintptr_t)choice,
         .theme = screens->theme,
     };
@@ -654,6 +732,8 @@ static ScreenAction open_choice(void *context)
         .option_count = choice->option_count,
         .current = slot ? current_slot : choice->current,
         .choose = slot ? choose_slot : choice->choose,
+        .preview = !slot && choice->choose == choose_brightness ? preview_brightness : NULL,
+        .cancel = !slot && choice->choose == choose_brightness ? cancel_brightness : NULL,
         .context = slot ? (void *)(uintptr_t)choice : &screens->context,
         .theme = screens->theme,
     };
@@ -787,8 +867,8 @@ static const char *menu_row_value(const void *context)
 
 static ScreenAction toggle_menu_row(void *context)
 {
-    settings_menu_row_toggle(list_screens->context.store->settings.options,
-                             *(const uint8_t *)context);
+    Settings *next = editable_settings(&list_screens->context);
+    settings_menu_row_toggle(next->options, *(const uint8_t *)context);
     save(&list_screens->context);
     return screen_action_none();
 }
@@ -899,7 +979,7 @@ static const StringId BUTTON_ACTION_LABELS[BUTTON_ACTION_COUNT] = {
     STR_BUTTONS_ACTION_PREVIOUS,     STR_BUTTONS_ACTION_VOLUME_UP,
     STR_BUTTONS_ACTION_VOLUME_DOWN,  STR_BUTTONS_ACTION_HOME,
     STR_BUTTONS_ACTION_SEEK_FORWARD, STR_BUTTONS_ACTION_SEEK_BACK,
-    STR_BUTTONS_ACTION_GAIN_TOGGLE,
+    STR_BUTTONS_ACTION_GAIN_TOGGLE,  STR_MENU_FAVORITES,
 };
 typedef struct ButtonLabel {
     StringId name;
@@ -948,15 +1028,17 @@ static ScreenAction button_select(void *context, int index)
             screens->buttons.selected = (uint8_t)index;
             button_show(screens, true);
         } else {
+            Settings *next = editable_settings(&screens->context);
             for (int at = 0; at < PLAYBACK_BUTTON_COUNT; at++) {
-                screens->context.store->settings.button_actions[at] = BUTTON_ACTION_DEFAULT;
+                next->button_actions[at] = BUTTON_ACTION_DEFAULT;
             }
             save(&screens->context);
         }
         return screen_action_none();
     }
     if (index >= 0 && index < BUTTON_ACTION_COUNT) {
-        screens->context.store->settings.button_actions[screens->buttons.selected] = (uint8_t)index;
+        editable_settings(&screens->context)->button_actions[screens->buttons.selected] =
+            (uint8_t)index;
         save(&screens->context);
     }
     button_show(screens, false);

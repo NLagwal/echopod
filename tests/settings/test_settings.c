@@ -796,6 +796,7 @@ static void button_actions_survive_a_round_trip(void)
     settings.button_actions[PLAYBACK_PLAY_HOLD] = BUTTON_ACTION_AB_REPEAT;
     settings.button_actions[PLAYBACK_MENU_HOLD] = BUTTON_ACTION_UP_NEXT;
     settings.button_actions[PLAYBACK_VOLUME_UP_TAP] = BUTTON_ACTION_VOLUME_UP;
+    settings.button_actions[PLAYBACK_MENU_TAP] = BUTTON_ACTION_FAVORITE_ALBUM;
     uint8_t bytes[SETTINGS_FILE_SIZE];
     settings_encode(&settings, bytes);
     Settings decoded = settings_defaults();
@@ -803,6 +804,7 @@ static void button_actions_survive_a_round_trip(void)
     CHECK_EQUAL(BUTTON_ACTION_AB_REPEAT, settings_button_action(&decoded, PLAYBACK_PLAY_HOLD));
     CHECK_EQUAL(BUTTON_ACTION_UP_NEXT, settings_button_action(&decoded, PLAYBACK_MENU_HOLD));
     CHECK_EQUAL(BUTTON_ACTION_VOLUME_UP, settings_button_action(&decoded, PLAYBACK_VOLUME_UP_TAP));
+    CHECK_EQUAL(BUTTON_ACTION_FAVORITE_ALBUM, settings_button_action(&decoded, PLAYBACK_MENU_TAP));
     CHECK_EQUAL(BUTTON_ACTION_DEFAULT, settings_button_action(&decoded, PLAYBACK_PLAY_TAP));
 }
 static void a_corrupted_button_file_is_rejected(void)

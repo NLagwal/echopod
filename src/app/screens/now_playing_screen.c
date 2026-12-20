@@ -561,6 +561,12 @@ const char *now_playing_lyric(const NowPlayingScreen *now_playing)
                : NULL;
 }
 
+uint32_t now_playing_next_lyric_ms(const NowPlayingScreen *now_playing, uint32_t position_ms)
+{
+    return lyrics_shown(now_playing) ? lyrics_next_time(&now_playing->lyrics.lyrics, position_ms)
+                                     : UINT32_MAX;
+}
+
 static void update(void *context, uint32_t now_ms)
 {
     NowPlayingScreen *now_playing = context;

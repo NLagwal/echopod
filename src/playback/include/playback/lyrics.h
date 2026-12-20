@@ -35,4 +35,5 @@ void lyrics_feed(Lyrics *lyrics, const char *bytes, uint32_t length);
 void lyrics_finish(Lyrics *lyrics);
 bool lyrics_full(const Lyrics *lyrics);
 int lyrics_current(const Lyrics *lyrics, uint32_t position_ms, uint32_t duration_ms);
+uint32_t lyrics_next_time(const Lyrics *lyrics, uint32_t position_ms);
 const char *lyrics_line(const Lyrics *lyrics, int index);

@@ -167,6 +167,18 @@ static void tags_that_are_not_times_stay_text(void)
     CHECK(line_is(1, "[00:0x]Odd"));
 }
 
+static void the_next_lyric_time_follows_the_position(void)
+{
+    load("[00:01.00]First\n[00:03.50]Second\n[01:02.345]Third\n");
+    CHECK_EQUAL(1000u, lyrics_next_time(&lyrics, 0));
+    CHECK_EQUAL(3500u, lyrics_next_time(&lyrics, 1000));
+    CHECK_EQUAL(3500u, lyrics_next_time(&lyrics, 3499));
+    CHECK_EQUAL(62345u, lyrics_next_time(&lyrics, 3500));
+    CHECK_EQUAL(UINT32_MAX, lyrics_next_time(&lyrics, 80000));
+    load("Plain\nlines\n");
+    CHECK_EQUAL(UINT32_MAX, lyrics_next_time(&lyrics, 0));
+}
+
 static void an_empty_file_has_no_lines(void)
 {
     load("");
@@ -190,6 +202,7 @@ int main(void)
         TEST_CASE(a_long_line_is_cut_at_a_whole_character),
         TEST_CASE(a_huge_file_stops_when_full_and_says_so),
         TEST_CASE(tags_that_are_not_times_stay_text),
+        TEST_CASE(the_next_lyric_time_follows_the_position),
         TEST_CASE(an_empty_file_has_no_lines),
     };
     return test_run_all(cases, TEST_CASE_COUNT(cases));

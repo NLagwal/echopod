@@ -43,6 +43,8 @@ typedef struct SettingsContext {
     EqualizerScreen *equalizer;
     FoldersScreen *folders;
     int sleep_option;
+    Settings draft;
+    bool draft_active;
 } SettingsContext;
 
 typedef struct SettingChoice {
@@ -65,6 +67,8 @@ struct SettingsScreens {
     MenuScreen group;
     uint8_t selected[SETTINGS_GROUP_COUNT];
     uint8_t shown;
+    int theme_original;
+    uint8_t theme_original_option;
     MenuItem items[SETTINGS_TOP_COUNT];
     MenuItem rows[SETTINGS_GROUP_ROWS_MAX];
     union {

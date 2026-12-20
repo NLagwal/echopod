@@ -274,7 +274,23 @@ static ScreenAction hold_row(void *context, int index)
 {
     UpNextScreen *up_next = context;
     Player *player = up_next->config.player;
-    if (up_next->chapters || kind_of(up_next, index) != ROW_ADDED) {
+    if (up_next->chapters) {
+        return screen_action_none();
+    }
+    if (kind_of(up_next, index) == ROW_PLAYING) {
+        if (up_next->config.favorites != NULL && up_next->config.toast != NULL) {
+            PlayerStatus status = player_status(player);
+            LibraryTrack track;
+            if (status.has_track &&
+                library_read_track(up_next->config.library, status.track, &track)) {
+                FavoriteResult result =
+                    favorites_store_toggle_album(up_next->config.favorites, track.album);
+                toast_show(up_next->config.toast, favorites_store_message(result), up_next->now_ms);
+            }
+        }
+        return screen_action_none();
+    }
+    if (kind_of(up_next, index) != ROW_ADDED) {
         return screen_action_none();
     }
     if (player_remove_up_next(player, (uint16_t)(index - 1))) {

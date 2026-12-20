@@ -26,6 +26,23 @@ static void choose_option(void *context, int index)
     chosen_value = index;
 }
 
+static int previewed_value;
+static int preview_count;
+static int cancel_count;
+
+static void preview_option(void *context, int index)
+{
+    (void)context;
+    previewed_value = index;
+    preview_count++;
+}
+
+static void cancel_option(void *context)
+{
+    (void)context;
+    cancel_count++;
+}
+
 static Screen *open_choice(int current)
 {
     current_value = current;
@@ -96,6 +113,59 @@ static void the_list_is_drawn_under_the_header(void)
     CHECK(ui_test_area_has_only(&canvas, first_row, TEST_THEME.colors->selection_background));
 }
 
+static void scrolling_previews_and_back_cancels(void)
+{
+    previewed_value = -1;
+    preview_count = 0;
+    cancel_count = 0;
+    current_value = 0;
+    ChoiceConfig config = {
+        .title = "Pick",
+        .options = OPTIONS,
+        .option_count = OPTION_COUNT,
+        .current = current_option,
+        .choose = choose_option,
+        .preview = preview_option,
+        .cancel = cancel_option,
+        .context = NULL,
+        .theme = &TEST_THEME,
+    };
+    Screen *screen = choice_screen_init(&choice, config);
+    screen->enter(screen->context, 0);
+    press(screen, KEY_VOLUME_UP, KEY_GESTURE_PRESS);
+    CHECK_EQUAL(1, previewed_value);
+    CHECK_EQUAL(1, preview_count);
+    CHECK_EQUAL(SCREEN_ACTION_POP, press(screen, KEY_BACK, KEY_GESTURE_PRESS).type);
+    CHECK_EQUAL(1, cancel_count);
+}
+
+static void choosing_keeps_the_preview_without_canceling(void)
+{
+    previewed_value = -1;
+    preview_count = 0;
+    cancel_count = 0;
+    chosen_value = -1;
+    current_value = 0;
+    ChoiceConfig config = {
+        .title = "Pick",
+        .options = OPTIONS,
+        .option_count = OPTION_COUNT,
+        .current = current_option,
+        .choose = choose_option,
+        .preview = preview_option,
+        .cancel = cancel_option,
+        .context = NULL,
+        .theme = &TEST_THEME,
+    };
+    Screen *screen = choice_screen_init(&choice, config);
+    screen->enter(screen->context, 0);
+    press(screen, KEY_VOLUME_UP, KEY_GESTURE_PRESS);
+    CHECK_EQUAL(SCREEN_ACTION_POP, press(screen, KEY_PLAY, KEY_GESTURE_PRESS).type);
+    CHECK_EQUAL(1, previewed_value);
+    CHECK_EQUAL(1, chosen_value);
+    CHECK_EQUAL(0, cancel_count);
+}
+
 int main(void)
 {
     static const TestCase cases[] = {
@@ -105,6 +175,8 @@ int main(void)
         TEST_CASE(selecting_chooses_the_option_and_leaves),
         TEST_CASE(back_leaves_without_choosing),
         TEST_CASE(the_list_is_drawn_under_the_header),
+        TEST_CASE(scrolling_previews_and_back_cancels),
+        TEST_CASE(choosing_keeps_the_preview_without_canceling),
     };
     return test_run_all(cases, TEST_CASE_COUNT(cases));
 }

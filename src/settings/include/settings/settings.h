@@ -216,6 +216,7 @@ typedef enum ButtonAction {
     BUTTON_ACTION_SEEK_FORWARD,
     BUTTON_ACTION_SEEK_BACK,
     BUTTON_ACTION_GAIN_TOGGLE,
+    BUTTON_ACTION_FAVORITE_ALBUM,
     BUTTON_ACTION_COUNT
 } ButtonAction;
 typedef enum PlaybackButton {

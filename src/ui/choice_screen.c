@@ -4,6 +4,7 @@
 
 #include "ui/header.h"
 #include "ui/list_navigation.h"
+#include "ui/navigation.h"
 
 static const char CHECK_MARK[] = "\xE2\x9C\x93";
 
@@ -39,7 +40,20 @@ static ScreenAction handle_key(void *context, KeyEvent event, uint32_t now_ms)
 {
     ChoiceScreen *choice = context;
     ListSelection selection = {.select = choose_option, .hold = NULL, .context = choice};
-    return list_navigation_handle(&choice->list, event, now_ms, selection);
+    int previous = choice->list.selected;
+    ScreenAction action = list_navigation_handle(&choice->list, event, now_ms, selection);
+    NavigationIntent intent = navigation_from_key(event).intent;
+    if (intent == NAVIGATION_SELECT) {
+        return action;
+    }
+    if (action.type == SCREEN_ACTION_POP || action.type == SCREEN_ACTION_POP_TO_ROOT) {
+        if (choice->config.cancel != NULL) {
+            choice->config.cancel(choice->config.context);
+        }
+    } else if (choice->list.selected != previous && choice->config.preview != NULL) {
+        choice->config.preview(choice->config.context, choice->list.selected);
+    }
+    return action;
 }
 
 static void enter(void *context, uint32_t now_ms)

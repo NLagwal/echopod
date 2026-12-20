@@ -378,6 +378,20 @@ void theme_store_choose_builtin(int builtin)
     remember(block);
 }
 
+void theme_store_preview(int option)
+{
+    ThemeMemory *block = memory();
+    if (block == NULL) {
+        return;
+    }
+    if (option >= 0 && option < THEME_COUNT) {
+        block->builtin = (int8_t)option;
+        apply(block, "");
+    } else if (option >= THEME_COUNT && option < THEME_COUNT + THEME_STORE_FILES) {
+        apply(block, theme_store_name(option - THEME_COUNT));
+    }
+}
+
 bool theme_store_wear(const char *name)
 {
     ThemeMemory *block = memory();

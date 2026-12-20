@@ -375,6 +375,59 @@ static bool shown_display_row_is(int position, const char *label)
     return strcmp(label, screens.group.model.label(screens.group.model.context, position)) == 0;
 }
 
+static void previewing_a_theme_shows_it_and_cancel_restores_the_old_one(void)
+{
+    SettingsStore store;
+    uint32_t size = 0;
+    start_with_theme(&store, THEME_DARK);
+    theme_fixture_on_card("ember.echotheme", "Ember.echotheme", &size);
+    open_theme_choice();
+    CHECK(screens.choice.config.preview != NULL);
+    CHECK(screens.choice.config.cancel != NULL);
+    screens.choice.config.preview(screens.choice.config.context, THEME_NEON);
+    CHECK_EQUAL(THEME_NEON, store.settings.options[OPTION_THEME]);
+    CHECK_EQUAL(THEME_NEON, screens.choice.config.current(screens.choice.config.context));
+    CHECK(!theme_store_card());
+    screens.choice.config.preview(screens.choice.config.context, THEME_COUNT);
+    CHECK(theme_store_card());
+    CHECK_EQUAL(THEME_DARK, store.settings.options[OPTION_THEME]);
+    screens.choice.config.cancel(screens.choice.config.context);
+    CHECK_EQUAL(THEME_DARK, store.settings.options[OPTION_THEME]);
+    CHECK_EQUAL(THEME_DARK, screens.choice.config.current(screens.choice.config.context));
+    CHECK(!theme_store_card());
+}
+
+static void a_failed_brightness_save_keeps_the_old_level(void)
+{
+    SettingsStore store;
+    start_with_theme(&store, THEME_DARK);
+    settings_store_apply_hardware(&store.settings);
+    uint8_t before = store.settings.brightness;
+    screens.rows[3].select(screens.rows[3].context);
+    CHECK(screens.choice.config.preview != NULL);
+    screens.choice.config.preview(screens.choice.config.context,
+                                  SETTINGS_BRIGHTNESS_MAX - SETTINGS_BRIGHTNESS_MIN);
+    CHECK_EQUAL(SETTINGS_BRIGHTNESS_MAX, fake_hal_display_brightness());
+    fake_hal_set_card_missing(true);
+    screens.choice.config.choose(screens.choice.config.context,
+                                 SETTINGS_BRIGHTNESS_MAX - SETTINGS_BRIGHTNESS_MIN);
+    CHECK_EQUAL(before, store.settings.brightness);
+    CHECK_EQUAL(before, fake_hal_display_brightness());
+}
+
+static void a_failed_theme_save_restores_the_old_theme(void)
+{
+    SettingsStore store;
+    start_with_theme(&store, THEME_DARK);
+    open_theme_choice();
+    screens.choice.config.preview(screens.choice.config.context, THEME_NEON);
+    fake_hal_set_card_missing(true);
+    screens.choice.config.choose(screens.choice.config.context, THEME_NEON);
+    CHECK_EQUAL(THEME_DARK, store.settings.options[OPTION_THEME]);
+    CHECK_EQUAL(THEME_DARK, screens.choice.config.current(screens.choice.config.context));
+    CHECK(!theme_store_card());
+}
+
 static void hidden_rows_leave_the_other_display_rows_in_place(void)
 {
     SettingsStore store;
@@ -409,6 +462,9 @@ int main(void)
         TEST_CASE(the_accent_row_shows_only_on_dark_and_light),
         TEST_CASE(the_highlight_row_shows_only_on_gradient_themes),
         TEST_CASE(the_accent_choice_lists_the_accents_the_theme_offers),
+        TEST_CASE(previewing_a_theme_shows_it_and_cancel_restores_the_old_one),
+        TEST_CASE(a_failed_brightness_save_keeps_the_old_level),
+        TEST_CASE(a_failed_theme_save_restores_the_old_theme),
         TEST_CASE(hidden_rows_leave_the_other_display_rows_in_place),
     };
     return test_run_all(cases, TEST_CASE_COUNT(cases));

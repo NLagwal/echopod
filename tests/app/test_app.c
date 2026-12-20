@@ -2090,6 +2090,18 @@ static void favorites_survive_a_restart(void)
     CHECK(title_is("Back In Black"));
 }
 
+static void holding_play_in_up_next_adds_the_playing_album_to_favorites(void)
+{
+    start_app_with_library();
+    play_first_album_track();
+    tap(KEY_MENU);
+    CHECK(title_is("Up Next"));
+    hold(KEY_PLAY);
+    CHECK(toast_is("Added to Favorites"));
+    hold(KEY_PLAY);
+    CHECK(toast_is("Removed from Favorites"));
+}
+
 static void a_toast_disappears_after_a_while(void)
 {
     start_app_with_library();
@@ -4576,6 +4588,7 @@ int main(void)
         TEST_CASE(play_next_with_nothing_playing_starts_the_song),
         TEST_CASE(holding_play_in_favorites_removes_the_album),
         TEST_CASE(favorites_survive_a_restart),
+        TEST_CASE(holding_play_in_up_next_adds_the_playing_album_to_favorites),
         TEST_CASE(a_toast_disappears_after_a_while),
         TEST_CASE(playlists_open_from_the_music_menu),
         TEST_CASE(holding_play_on_a_folder_adds_it_to_playlists),

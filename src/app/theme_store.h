@@ -30,6 +30,7 @@ const char *theme_store_name(int index);
 int theme_store_current(void);
 bool theme_store_choose(int index);
 void theme_store_choose_builtin(int builtin);
+void theme_store_preview(int option);
 bool theme_store_wear(const char *name);
 const Font *theme_store_font(ThemeFontId id);
 const Wallpaper *theme_store_wallpaper(bool portrait);

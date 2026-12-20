@@ -14,6 +14,8 @@ typedef struct ChoiceConfig {
     int option_count;
     int (*current)(const void *context);
     void (*choose)(void *context, int index);
+    void (*preview)(void *context, int index);
+    void (*cancel)(void *context);
     void *context;
     const Theme *theme;
 } ChoiceConfig;

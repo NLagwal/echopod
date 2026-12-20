@@ -131,8 +131,11 @@ static void choose_mode(PowerModesScreen *screen)
     if (screen->config.store->settings.power_mode == mode || active_mode(screen) == mode) {
         return;
     }
-    screen->config.store->settings.power_mode = mode;
-    (void)settings_store_save(screen->config.store);
+    Settings next = screen->config.store->settings;
+    next.power_mode = mode;
+    if (!settings_store_save_candidate(screen->config.store, &next)) {
+        return;
+    }
     settings_store_apply_hardware(&screen->config.store->settings);
 }
 
